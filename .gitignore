@@ -2,3 +2,27 @@
 node_modules/
 *.log
 .claude/settings.local.json
+
+# Python (tracker/)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Unreal Engine – generierte Ordner
+unreal/**/Binaries/
+unreal/**/Intermediate/
+unreal/**/Saved/
+unreal/**/DerivedDataCache/
+unreal/**/Build/
+unreal/**/.vs/
+unreal/**/Plugins/**/Binaries/
+unreal/**/Plugins/**/Intermediate/
+
+# Unreal – IDE-/Projektdateien, die Unreal neu erzeugt
+unreal/**/*.xcworkspace
+unreal/**/*.xcodeproj
+unreal/**/*.sln
+unreal/**/*.code-workspace
+unreal/**/.vscode/
+unreal/**/.idea/
