@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Farwing – Prototyp</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  } }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="menu">
+    <div class="panel">
+      <h1>Farwing</h1>
+      <p class="sub">Ein Falke über der Wüste · Steuerungs-Prototyp</p>
+      <div class="modes">
+        <button class="mode" data-mode="head"><b>Kopf</b>
+          <span>Kopf neigen oder drehen = Kurve · nicken = sinken/steigen · Mund öffnen = Flügelschlag</span></button>
+        <button class="mode" data-mode="keys"><b>Tastatur / Trackpad</b>
+          <span>W/S nicken · A/D rollen · Leertaste schlagen · Shift Sturzflug · Zeiger = lenken, Klick = schlagen</span></button>
+        <button class="mode" data-mode="arms"><b>Arme + Kopf</b>
+          <span>Arme ausbreiten = gleiten · kippen = Kurve · schlagen = Auftrieb · anlegen = Sturzflug · Kopf nicken = steigen/sinken</span></button>
+      </div>
+      <div class="row"><button id="go">Losfliegen</button><button id="menuSettings" class="ghost">Einstellungen</button></div>
+      <p class="note">Die Kamera wird nur lokal im Browser ausgewertet. Tastatur funktioniert in jedem Modus zusätzlich.</p>
+      <p class="keys">1/2/3 Steuerung · O Einstellungen · +/− Kopf-Empfindlichkeit · ,/. Arm-Empfindlichkeit · C kalibrieren · Q/E umschauen · P Wetter · T Tageszeit · V Vario · F Falkenruf · R Reset · H HUD · Esc Menü</p>
+      <p class="keys">Ziel: Finde Falkennester auf den Tafelbergen (goldener Lichtschein) und lande dort. Schwärme führen zu Wasser.</p>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="stats">
+      <div><span class="k">Höhe</span><b id="hAgl">0</b><span class="u">m ü. Grund</span></div>
+      <div><span class="k">absolut</span><b id="hAlt">0</b><span class="u">m</span></div>
+      <div><span class="k">Tempo</span><b id="hSpd">0</b><span class="u">km/h</span></div>
+      <div><span class="k">Vario</span><b id="hVar">0</b><span class="u">m/s</span></div>
+      <div><span class="k">Wind</span><b id="hWind">0</b><span class="u">km/h</span></div>
+      <div><span class="k">Zeit</span><b id="hTime">--</b><span class="u"></span></div>
+      <div><span class="k">Wetter</span><b id="hWeather" class="txt">--</b><span class="u"></span></div>
+      <div><span class="k">Nester</span><b id="hNests">0</b><span class="u">gefunden</span></div>
+      <div id="hState"></div>
+    </div>
+    <div id="topright"><div id="modeTag"></div><button id="gear" title="Einstellungen (O)">⚙︎</button></div>
+    <div id="compass" class="hidden"><div id="cArrow">▲</div><div id="cDist"></div><div class="cl">Nest</div></div>
+  </div>
+
+  <div id="settings" class="hidden">
+    <div class="sh"><h3>Einstellungen</h3><button id="sClose" class="x">×</button></div>
+    <label class="sl">Kopf-Empfindlichkeit <output id="oHead"></output>
+      <input type="range" id="sHead" min="0.4" max="2.5" step="0.05"></label>
+    <label class="sl">Arm-Empfindlichkeit <output id="oArm"></output>
+      <input type="range" id="sArm" min="0.3" max="2" step="0.05"></label>
+    <label class="sel">Kopf drehen
+      <select id="sTurn"><option value="steer">lenkt mit</option><option value="look">schaut umher (Neigen lenkt)</option></select></label>
+    <label class="cb"><input type="checkbox" id="sMouth"> Mund öffnen = Flügelschlag</label>
+    <label class="cb"><input type="checkbox" id="sInvert"> Nicken umkehren</label>
+    <label class="cb"><input type="checkbox" id="sMouse"> Trackpad-Lenkung (Tastatur-Modus)</label>
+    <label class="cb"><input type="checkbox" id="sMarkers"> Nest-Markierungen und Kompass</label>
+    <label class="cb"><input type="checkbox" id="sVario"> Vario-Ton</label>
+    <label class="sel">Wetter <select id="sWeather"></select></label>
+    <label class="cb"><input type="checkbox" id="sAutoW"> Wetter wechselt von selbst</label>
+    <div class="row"><button id="sCal" class="ghost">Neu kalibrieren (C)</button><button id="sReset" class="ghost">Standard</button></div>
+    <p class="hint">O öffnen/schließen · läuft weiter, während du einstellst</p>
+  </div>
+  <div id="msg"></div>
+
+  <div id="camBox" class="hidden">
+    <canvas id="camCanvas" width="240" height="180"></canvas>
+    <div id="camStatus">Kamera aus</div>
+  </div>
+  <video id="video" playsinline muted></video>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
