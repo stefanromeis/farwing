@@ -11,5 +11,12 @@
 				"Editor"
 			]
 		}
+	],
+	"Modules": [
+		{
+			"Name": "Farwing",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
 	]
 }
