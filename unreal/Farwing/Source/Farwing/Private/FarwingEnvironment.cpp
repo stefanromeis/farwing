@@ -64,7 +64,7 @@ AFarwingEnvironment::AFarwingEnvironment()
 	Cloudy.SunFactor = 0.5f; Cloudy.WindFactor = 1.6f; Cloudy.Gustiness = 0.55f; Cloudy.ThermalFactor = 0.45f;
 
 	FFarwingWeatherParams Storm = Clear;
-	Storm.CloudCoverage = -0.05f; Storm.CloudDensity = 0.012f; Storm.FogDensity = 0.09f; Storm.FogFalloff = 0.008f;
+	Storm.CloudCoverage = -0.05f; Storm.CloudDensity = 0.012f; Storm.FogDensity = 0.04f; Storm.FogFalloff = 0.012f;
 	Storm.FogTint = FLinearColor(1.6f, 1.05f, 0.55f); Storm.SunFactor = 0.45f; Storm.WindFactor = 3.2f;
 	Storm.Gustiness = 0.85f; Storm.ThermalFactor = 0.15f;
 

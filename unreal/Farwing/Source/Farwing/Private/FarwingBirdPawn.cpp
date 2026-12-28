@@ -2,6 +2,8 @@
 #include "Farwing.h"
 #include "FarwingTrackerReceiver.h"
 #include "FarwingBirdModel.h"
+#include "FarwingWater.h"
+#include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
 
 #include "Camera/CameraComponent.h"
@@ -186,7 +188,14 @@ bool AFarwingBirdPawn::TraceGround(const FVector& AtCm, float& OutGroundZCm) con
 float AFarwingBirdPawn::GroundZ(const FVector& AtCm) const
 {
 	float Z = 0.f;
-	return TraceGround(AtCm, Z) ? Z : FallbackGroundZ;   // ohne Boden: unsichtbarer Boden auf Starthöhe
+	if (!TraceGround(AtCm, Z)) Z = FallbackGroundZ;   // ohne Boden: unsichtbarer Boden auf Starthöhe
+	if (!Water)
+	{
+		if (TActorIterator<AFarwingWater> It(GetWorld()); It) Water = *It;
+	}
+	float WaterZ = 0.f;
+	if (Water && Water->GetWaterZ(AtCm, WaterZ) && WaterZ > Z) Z = WaterZ;   // über Seen zählt die Wasserfläche
+	return Z;
 }
 
 FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)

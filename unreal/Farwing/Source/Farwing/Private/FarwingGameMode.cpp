@@ -2,6 +2,7 @@
 #include "FarwingBirdPawn.h"
 #include "FarwingEnvironment.h"
 #include "FarwingHUD.h"
+#include "FarwingWater.h"
 
 #include "Engine/World.h"
 #include "Farwing.h"
@@ -28,6 +29,10 @@ void AFarwingGameMode::BeginPlay()
 	{
 		GetWorld()->SpawnActor<AFarwingEnvironment>();
 	}
+	if (TActorIterator<AFarwingWater> W(GetWorld()); !W)
+	{
+		GetWorld()->SpawnActor<AFarwingWater>();
+	}
 	bAutoShots = FParse::Param(FCommandLine::Get(), TEXT("FarwingAutoShots"));
 }
 
@@ -52,6 +57,7 @@ void AFarwingGameMode::Tick(float DeltaSeconds)
 		{ 52.f, 6.4f, EFarwingWeather::Clear, TEXT("06_sonnenaufgang") },
 		{ 60.f, 11.f, EFarwingWeather::Clear, TEXT("07_falke_seite") },
 		{ 63.f, 11.f, EFarwingWeather::Clear, TEXT("08_falke_vorn") },
+		{ 70.f, 16.5f, EFarwingWeather::Clear, TEXT("09_uebersicht") },
 	};
 	if (AutoStep == 0) { Bird->SetHelpVisible(false); Env->bAdvanceTime = false; Env->AutoWeatherMinutes = 0.f; }
 	const int32 N = UE_ARRAY_COUNT(Steps);
@@ -72,8 +78,10 @@ void AFarwingGameMode::Tick(float DeltaSeconds)
 			else
 			{
 				Env->TimeOfDayH = S.Hour; Env->SetWeather(S.Weather, true);
-				if (AutoStep / 2 == N - 2) Bird->SetCameraOverride(140.f, 110.f, -15.f);   // Nahaufnahmen des Falken
-				if (AutoStep / 2 == N - 1) Bird->SetCameraOverride(150.f, 200.f, -20.f);
+				const int32 Idx = AutoStep / 2;
+				if (Idx == N - 3) Bird->SetCameraOverride(140.f, 110.f, -15.f);   // Nahaufnahmen des Falken
+				if (Idx == N - 2) Bird->SetCameraOverride(150.f, 200.f, -20.f);
+				if (Idx == N - 1) Bird->SetCameraOverride(60000.f, 20.f, -38.f);   // Überblick aus 600 m Abstand
 			}
 			++AutoStep;
 		}

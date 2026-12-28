@@ -121,9 +121,17 @@ CA2, SA2 = math.cos(A2), math.sin(A2)
 
 def dune(t):
     f = t - np.floor(t)
-    up = np.power(np.minimum(f, 0.72) / 0.72, 1.6)
-    y = (1 - f) / 0.28
-    return np.where(f < 0.72, up, y * y)
+    if PROTOTYPE_EXACT:
+        up = np.power(np.minimum(f, 0.72) / 0.72, 1.6)
+        y = (1 - f) / 0.28
+        return np.where(f < 0.72, up, y * y)
+    # Luvseite und Leeseite als zwei Kurven, am Kamm weich ineinander übergeblendet (Soft-Minimum):
+    # ein harter Knick zeichnet sich auf dem 2-m-Raster als gezackte Lichtkante ab
+    up = np.power(f / 0.72, 1.6)
+    down = np.square((1 - f) / 0.28)
+    k = 0.12
+    hk = np.maximum(k - np.abs(up - down), 0) / k
+    return np.minimum(up, down) - hk * hk * k * 0.25
 
 
 def low_base(x, z):
@@ -294,6 +302,28 @@ def find_origin(extent: float) -> tuple[float, float]:
     return best
 
 
+WATER_STEP = 4   # Wasserraster: jeder 4. Höhenpunkt (8 m)
+
+
+def write_water_levels(water: np.ndarray, wl: np.ndarray, h: np.ndarray) -> None:
+    """water.r16 für AFarwingWater: Kopf (uint32 Punkte pro Seite, uint32 Schritt in Höhenpunkten),
+    dann uint16 je Punkt: 0 = kein Wasser, sonst (Wasserspiegel_m + 500) · 50.
+    Die Fläche wird zwei Rasterzellen über das Ufer hinaus gezogen, damit sie unter dem Ufer verschwindet."""
+    s = WATER_STEP
+    wc = water[::s, ::s] > 0.5
+    # auch Wasser zwischen den Rasterpunkten erfassen
+    pooled = cv2.dilate(water.astype(np.uint8), np.ones((s, s), np.uint8))[::s, ::s] > 0
+    near = cv2.dilate((wc | pooled).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    lvl = wl[::s, ::s]
+    # an den Rändern den Spiegel der Nachbarn fortsetzen, aber nie über dem Gelände der eigentlichen Seefläche
+    out = np.where(near, np.round((lvl + 500) * 50), 0)
+    out = np.clip(out, 0, 65535).astype(np.uint16)
+    with open(OUT / "water.r16", "wb") as f:
+        f.write(np.array([out.shape[0], s], np.uint32).tobytes())
+        f.write(out.tobytes())
+    print(f"  Wasser: {wc.mean() * 100:.1f} % der Fläche, Raster {out.shape[0]}², {near.sum()} Punkte")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, default=4033, help="Punkte pro Seite (Unreal-Größe, z. B. 2017, 4033, 8129)")
@@ -343,6 +373,7 @@ def main() -> None:
     cv2.imwrite(str(OUT / "layer_wet.png"), to8(wet_sand))
     cv2.imwrite(str(OUT / "layer_mountain.png"), to8(mountain))
     cv2.imwrite(str(OUT / "water_mask.png"), to8(water))
+    write_water_levels(water, WL, H)
 
     # farbige Übersicht (1024 px) mit Schummerung
     small = cv2.resize(H, (1024, 1024), interpolation=cv2.INTER_AREA)

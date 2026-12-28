@@ -48,7 +48,7 @@ Die Wüste entsteht aus derselben Mathematik wie im Browser-Prototyp, in zwei Sc
 
    Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand mit Windrippeln, geschichteter Tafelberg-Fels, Gebirgsgranit, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
 
-Seen und Flussläufe sind vorerst trockene Senken – Wasser kommt als nächster Schritt.
+**Seen und Flüsse:** Der Generator schreibt zusätzlich `SourceArt/Terrain/water.r16` (Wasserspiegel auf einem 8-m-Raster). Im Spiel baut `AFarwingWater` daraus die Wasserflächen auf; das Material `M_Water` legt das Build-Skript an. Über Wasser misst der Falke seine Höhe zur Wasserfläche.
 
 ## Im Spiel
 

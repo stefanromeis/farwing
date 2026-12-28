@@ -7,6 +7,7 @@ Ausgabe in unreal/Farwing/SourceArt/Textures/ (nicht im Repo, wird bei Bedarf ne
   T_Strata.png         Farbfolge der Gesteinsschichten (senkrecht), Kachel = 120 m Höhe
   T_Rock_N.png         Normalmap: rauer Fels, Kachel = 6 m
   T_Granite.png        Graustufen: Fleckung für Gebirgsfels, Kachel = 10 m
+  T_Water_N.png        Normalmap: Windwellen für Seen, Kachel = 8 m
 
 Aufruf:  tracker/.venv/bin/python tools/textures/generate_textures.py
 """
@@ -121,10 +122,20 @@ def granite(n: int = 1024) -> np.ndarray:
     return np.round(np.clip(g, 0, 1) * 255).astype(np.uint8)
 
 
+def water_waves(n: int = 1024) -> np.ndarray:
+    """Windwellen auf einem See: einige gerichtete Wellenzüge (ganzzahlig → kachelbar) plus Kräuselung."""
+    u, v = np.meshgrid(np.arange(n) / n, np.arange(n) / n)
+    h = np.zeros((n, n))
+    for kx, ky, amp in ((5, 3, 1.0), (7, 2, 0.6), (4, 5, 0.5), (11, 6, 0.3), (9, -4, 0.25)):
+        h += amp * np.sin(2 * np.pi * (kx * u + ky * v) + RNG.random() * 6.28 + periodic_noise(n, 2.0, 1, 8) * 1.5)
+    h += periodic_noise(n, 1.3, 10, 200) * 0.8
+    return height_to_normal(h / 3.0, strength=1.8)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in (("T_SandRipple_N", sand_ripples), ("T_SandGrain", sand_grain), ("T_Strata", strata),
-                     ("T_Rock_N", rock_normal), ("T_Granite", granite)):
+                     ("T_Rock_N", rock_normal), ("T_Granite", granite), ("T_Water_N", water_waves)):
         img = fn()
         if img.ndim == 2:   # als RGB speichern: Unreal importiert es dann als normale (lineare) Farbtextur
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)

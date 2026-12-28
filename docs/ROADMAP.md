@@ -2,8 +2,17 @@
 
 ## Jetzt
 - Browser-Prototyp: Steuerung (Kopf, Tastatur/Trackpad, Arme + Kopf), Flugmodell, Wüste mit Wasser, Wetter, Nester, Schwärme ✔
-- Unreal-Projekt anlegen, Tracker als Python-Programm bauen
-- Erste Welt in UE5: Wüste mit Falke, in hoher Qualität
+- Unreal-Projekt anlegen, Tracker als Python-Programm bauen ✔
+- Erste Welt in UE5: Wüste mit Falke ✔ (8 km, erodierte Gebirge, Tafelberge, Dünen, Seen)
+- Flugmodell mit Hangaufwind und Thermik ✔, HUD mit Kompass und Variometer ✔
+- Tageszeit (Sonne, Mond) und Wetter (klar, Dunst, bewölkt, Sandsturm) ✔
+- Prozeduraler Wanderfalke als Übergang ✔
+
+## Als Nächstes
+- Echtes Falkenmodell mit Skelett und Federn (Fab, Repo vorher privat) und Flugsound
+- Nester, Schwärme und Landeplätze aus dem Prototyp übernehmen
+- Erste Aufgaben (Landmarken, Thermik-Strecke) und Fotomodus (Kamera-Übersteuerung gibt es schon)
+- Wasser mit Uferschaum und Durchsicht, Staubteufel als Thermik-Hinweis
 
 ## Später
 

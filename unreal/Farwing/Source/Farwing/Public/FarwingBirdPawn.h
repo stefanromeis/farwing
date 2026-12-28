@@ -13,6 +13,7 @@ class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UFarwingTrackerReceiver;
+class AFarwingWater;
 
 UENUM(BlueprintType)
 enum class EFarwingControlMode : uint8
@@ -162,6 +163,7 @@ private:
 	void BuildProceduralBird();
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BirdMats;
+	UPROPERTY(Transient) mutable TObjectPtr<AFarwingWater> Water;
 
 	// Zustand. Winkel in Radiant, Geschwindigkeiten in m/s, Position in cm (Unreal-Einheiten)
 	FVector PosCm = FVector::ZeroVector;

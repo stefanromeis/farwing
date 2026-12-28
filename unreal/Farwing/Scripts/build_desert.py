@@ -57,6 +57,7 @@ TEXTURES = {  # Name: (Normalmap?, sRGB?)
     "T_Strata": (False, True),
     "T_Rock_N": (True, False),
     "T_Granite": (False, False),
+    "T_Water_N": (True, False),
 }
 
 
@@ -223,6 +224,43 @@ def build_material(tex):
     return mat
 
 
+def build_water_material(tex):
+    """Seen: dunkles Türkis, glatt spiegelnd, zwei gegeneinander laufende Wellen-Normalmaps (weltausgerichtet).
+    Wird von AFarwingWater zur Laufzeit benutzt."""
+    mat = fresh_asset("M_Water", LAND_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    E = lambda cls, x, y, **p: _expr(mat, cls, x, y, p)
+    link = lambda a, b, pin="", out="": mel.connect_material_expressions(a, out, b, pin)
+
+    wpos = E(unreal.MaterialExpressionWorldPosition, -1400, 0)
+    xy = E(unreal.MaterialExpressionComponentMask, -1250, 0, r=True, g=True, b=False, a=False)
+    link(wpos, xy)
+    samples = []
+    for i, (tile, sx, sy) in enumerate(((800.0, 0.012, 0.006), (2300.0, -0.004, 0.009))):
+        scale = E(unreal.MaterialExpressionMultiply, -1100, i * 250, const_b=1.0 / tile)
+        link(xy, scale, "A")
+        pan = E(unreal.MaterialExpressionPanner, -950, i * 250, speed_x=sx, speed_y=sy)
+        link(scale, pan, "Coordinate")
+        t = E(unreal.MaterialExpressionTextureSample, -750, i * 250, texture=tex["T_Water_N"],
+              sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        link(pan, t, "UVs")
+        samples.append(t)
+    both = E(unreal.MaterialExpressionLinearInterpolate, -500, 100, const_alpha=0.5)
+    link(samples[0], both, "A"); link(samples[1], both, "B")
+    calm = E(unreal.MaterialExpressionLinearInterpolate, -300, 100, const_alpha=0.55)   # Wellen etwas beruhigen
+    link(both, calm, "A")
+    link(E(unreal.MaterialExpressionConstant3Vector, -500, 300, constant=unreal.LinearColor(0, 0, 1, 1)), calm, "B")
+
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant3Vector, -300, -200,
+                                    constant=unreal.LinearColor(0.012, 0.040, 0.045, 1)), "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, -80, r=0.04), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, -20, r=0.5), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(calm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.recompile_material(mat)
+    assets.save_loaded_asset(mat)
+    log(f"Material {LAND_DIR}/M_Water angelegt")
+    return mat
+
+
 def _r(texsample, link, E):
     """Rotkanal einer Textur als eigener Knoten (für Graustufen-Texturen)."""
     m = E(unreal.MaterialExpressionComponentMask, 0, 0, r=True, g=False, b=False, a=False)
@@ -341,6 +379,7 @@ def main():
     assets.make_directory("/Game/Maps")
     tex = import_textures(os.path.join(os.path.dirname(terrain_dir), "Textures"))
     mat = build_material(tex)
+    build_water_material(tex)
     build_level(mat, terrain_dir, meta)
     build_atmosphere(meta)
 
