@@ -3,6 +3,7 @@
 #include "FarwingEnvironment.h"
 #include "FarwingHUD.h"
 #include "FarwingWater.h"
+#include "FarwingSoarers.h"
 
 #include "Engine/World.h"
 #include "Farwing.h"
@@ -28,6 +29,10 @@ void AFarwingGameMode::BeginPlay()
 	if (!It)
 	{
 		GetWorld()->SpawnActor<AFarwingEnvironment>();
+	}
+	if (TActorIterator<AFarwingSoarers> B(GetWorld()); !B)
+	{
+		GetWorld()->SpawnActor<AFarwingSoarers>();
 	}
 	if (TActorIterator<AFarwingWater> W(GetWorld()); !W)
 	{
@@ -72,8 +77,12 @@ void AFarwingGameMode::Tick(float DeltaSeconds)
 			{
 				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Farwing_%s.png"), S.Name), true, false);
 				const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-				UE_LOG(LogFarwing, Log, TEXT("Bild %s: Vogel %s, Kamera %s"), S.Name, *Bird->GetActorLocation().ToCompactString(),
-					Cam ? *Cam->GetCameraLocation().ToCompactString() : TEXT("-"));
+				float NearestM = -1.f;
+				int32 Soaring = 0;
+				if (TActorIterator<AFarwingSoarers> B(GetWorld()); B) Soaring = B->NumActive(Bird->GetActorLocation(), NearestM);
+				UE_LOG(LogFarwing, Log, TEXT("Bild %s: Vogel %s, Kamera %s, Greifvögel %d (nächster %.0f m), Thermik hier %+.1f m/s"), S.Name,
+					*Bird->GetActorLocation().ToCompactString(), Cam ? *Cam->GetCameraLocation().ToCompactString() : TEXT("-"),
+					Soaring, NearestM, Bird->GetThermal().LiftMS);
 			}
 			else
 			{

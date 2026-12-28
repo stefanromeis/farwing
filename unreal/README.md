@@ -70,6 +70,8 @@ Play drücken (oder die Map `Desert` als Standalone starten). Der Falke startet 
 
 **Thermik:** Warme Luft steigt in Schläuchen auf, die mit dem Wind treiben und nach einigen Minuten vergehen. Der blaue Pfeil unter dem Kompass zeigt zum nächsten kräftigen Bart. Darin kreisen, bis das Variometer (Balken rechts unten) grün zeigt. Thermik braucht Sonne: Mittags ist sie am stärksten, nachts fast weg, bei Bewölkung und Sandsturm schwach.
 
+**Greifvögel:** Einige Bussarde kreisen in der Thermik im Umkreis von knapp 2 km. Wo sie sich hochschrauben, steht ein Bart (`AFarwingSoarers`).
+
 **Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Ein Spieltag dauert 48 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
 
 ### Automatische Screenshots (ohne Mitspielen)

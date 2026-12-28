@@ -251,6 +251,7 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 	const float Gust = 1.f + Gustiness * (FMath::PerlinNoise1D(SimTime * 0.11f) * 1.2f + FMath::PerlinNoise1D(SimTime * 0.9f + 17.f) * 0.4f);
 	const FVector Wind = WindMS * FMath::Max(0.f, Gust);
 	WindSpeed = Wind.Size2D();
+	CurrentWind = Wind;
 
 	auto AdvancePhase = [this, &P](float DtLocal)
 	{

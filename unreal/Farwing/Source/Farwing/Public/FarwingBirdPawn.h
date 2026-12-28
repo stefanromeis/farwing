@@ -125,6 +125,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetWindSpeedMS() const { return WindSpeed; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetTuck() const { return Tuck; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeadingDeg() const;
+	UFUNCTION(BlueprintPure, Category = "Farwing") double GetSimTime() const { return SimTime; }
+	/** Aktueller Wind samt Böen (m/s) */
+	UFUNCTION(BlueprintPure, Category = "Farwing") FVector GetWindVectorMS() const { return CurrentWind; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") FFarwingThermalSample GetThermal() const { return Thermal; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") bool IsTrackerConnected() const;
 	UFUNCTION(BlueprintPure, Category = "Farwing") bool IsHelpVisible() const { return bShowHelp; }
@@ -176,6 +179,7 @@ private:
 	bool bShowHelp = true;
 	float HelpTimer = 12.f;
 	FFarwingThermalSample Thermal;
+	FVector CurrentWind = FVector::ZeroVector;
 	float CamOverrideArm = 0.f, CamOverrideYaw = 0.f, CamOverridePitch = -10.f;
 	double SimTime = 0.0;
 	float KbPitch = 0.f, KbRoll = 0.f, KbLook = 0.f, LookSmoothed = 0.f;
