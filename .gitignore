@@ -26,3 +26,7 @@ unreal/**/*.sln
 unreal/**/*.code-workspace
 unreal/**/.vscode/
 unreal/**/.idea/
+
+# Tracker-Modelle (werden beim Start geladen)
+tracker/models/
+tracker/settings.json
