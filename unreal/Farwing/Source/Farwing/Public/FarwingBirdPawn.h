@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "FarwingBirdDefinition.h"
+#include "FarwingThermals.h"
 #include "FarwingBirdPawn.generated.h"
 
 class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
+class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UFarwingTrackerReceiver;
 
@@ -54,7 +56,7 @@ struct FFarwingFlightState
  * Der spielbare Vogel. Energiebasiertes Flugmodell aus dem Browser-Prototyp (prototype/js/flight.js):
  * Höhe ↔ Geschwindigkeit, Strömungsabriss, Sturzflug, Wind, Hangaufwind, Landen.
  *
- * Steuerung: W/S nicken · A/D rollen · Leertaste schlagen · Shift Sturzflug · Q/E umschauen · R Reset · Tab Steuerungsart
+ * Steuerung: W/S nicken · A/D rollen · Leertaste schlagen · Shift Sturzflug · Q/E umschauen · R Reset · Tab Steuerungsart · H Hilfe
  * Gamepad: linker Stick · rechter Trigger schlagen · linker Trigger Sturzflug · rechter Stick umschauen
  */
 UCLASS()
@@ -97,8 +99,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farwing|Wind")
 	float ExternalLiftMS = 0.f;
 
+	/** Thermik: Aufwindschläuche, die mit dem Wind treiben */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farwing|Wind")
+	bool bThermals = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farwing|Wind")
+	FFarwingThermalField Thermals;
+
+	/** Alte Textanzeige oben links (das HUD ersetzt sie) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farwing")
-	bool bShowDebugHud = true;
+	bool bShowDebugHud = false;
 
 	UFUNCTION(BlueprintPure, Category = "Farwing")
 	FFarwingFlightState GetFlightState() const;
@@ -110,6 +120,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeightAboveGroundM() const { return AGL; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetClimbRateMS() const { return Climb; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") bool IsGrounded() const { return bGrounded; }
+	UFUNCTION(BlueprintPure, Category = "Farwing") float GetUpdraftMS() const { return Updraft; }
+	UFUNCTION(BlueprintPure, Category = "Farwing") float GetWindSpeedMS() const { return WindSpeed; }
+	UFUNCTION(BlueprintPure, Category = "Farwing") float GetTuck() const { return Tuck; }
+	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeadingDeg() const;
+	UFUNCTION(BlueprintPure, Category = "Farwing") FFarwingThermalSample GetThermal() const { return Thermal; }
+	UFUNCTION(BlueprintPure, Category = "Farwing") bool IsTrackerConnected() const;
+	UFUNCTION(BlueprintPure, Category = "Farwing") bool IsHelpVisible() const { return bShowHelp; }
+	UFUNCTION(BlueprintCallable, Category = "Farwing") void SetHelpVisible(bool bVisible) { bShowHelp = bVisible; HelpTimer = -1.f; }
+
+	/** Kamera fest einstellen (Abstand in cm, Blickwinkel um den Vogel in Grad), z. B. für Fotos; ArmLength ≤ 0 hebt es auf */
+	UFUNCTION(BlueprintCallable, Category = "Farwing") void SetCameraOverride(float ArmLength, float OrbitYawDeg, float OrbitPitchDeg = -10.f)
+	{
+		CamOverrideArm = ArmLength; CamOverrideYaw = OrbitYawDeg; CamOverridePitch = OrbitPitchDeg;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -118,8 +142,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UStaticMeshComponent> BodyMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USceneComponent> ShoulderL;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USceneComponent> ShoulderR;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UStaticMeshComponent> WingL;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UStaticMeshComponent> WingR;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> BodyProc;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> TailProc;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> WingL;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> WingR;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UFarwingTrackerReceiver> Tracker;
@@ -133,8 +159,9 @@ private:
 	void UpdateVisuals(float Dt, float LookInput);
 	void DrawHud(const FFarwingFlightInput& In) const;
 
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BodyMat;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WingMat;
+	void BuildProceduralBird();
+
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BirdMats;
 
 	// Zustand. Winkel in Radiant, Geschwindigkeiten in m/s, Position in cm (Unreal-Einheiten)
 	FVector PosCm = FVector::ZeroVector;
@@ -144,6 +171,10 @@ private:
 	float Speed = 0.f, Tuck = 0.f, FlapAmt = 0.f, FlapPhase = 0.f;
 	float Climb = 0.f, AGL = 0.f, Updraft = 0.f, WindSpeed = 0.f;
 	bool bGrounded = false;
+	bool bShowHelp = true;
+	float HelpTimer = 12.f;
+	FFarwingThermalSample Thermal;
+	float CamOverrideArm = 0.f, CamOverrideYaw = 0.f, CamOverridePitch = -10.f;
 	double SimTime = 0.0;
 	float KbPitch = 0.f, KbRoll = 0.f, KbLook = 0.f, LookSmoothed = 0.f;
 };

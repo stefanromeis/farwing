@@ -49,3 +49,33 @@ Die Wüste entsteht aus derselben Mathematik wie im Browser-Prototyp, in zwei Sc
    Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand mit Windrippeln, geschichteter Tafelberg-Fels, Gebirgsgranit, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
 
 Seen und Flussläufe sind vorerst trockene Senken – Wasser kommt als nächster Schritt.
+
+## Im Spiel
+
+Play drücken (oder die Map `Desert` als Standalone starten). Der Falke startet 150 m über dem Startpunkt.
+
+| Taste | Wirkung |
+|---|---|
+| Kopf neigen / W S | steigen, sinken |
+| Kopf drehen / A D | Kurve fliegen |
+| Leertaste | Flügelschlag (am Boden: starten) |
+| Shift | Sturzflug |
+| Q E | umschauen |
+| R | Neustart |
+| Tab | Tracker ↔ nur Tastatur |
+| [ ] | Uhrzeit eine Stunde zurück / vor |
+| T | Zeitraffer |
+| G | nächstes Wetter (klar, Dunst, bewölkt, Sandsturm) |
+| H | Hilfe ein/aus |
+
+**Thermik:** Warme Luft steigt in Schläuchen auf, die mit dem Wind treiben und nach einigen Minuten vergehen. Der blaue Pfeil unter dem Kompass zeigt zum nächsten kräftigen Bart. Darin kreisen, bis das Variometer (Balken rechts unten) grün zeigt. Thermik braucht Sonne: Mittags ist sie am stärksten, nachts fast weg, bei Bewölkung und Sandsturm schwach.
+
+**Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Ein Spieltag dauert 48 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
+
+### Automatische Screenshots (ohne Mitspielen)
+
+```bash
+"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor" "$PWD/unreal/Farwing/Farwing.uproject" /Game/Maps/Desert -game -RenderOffscreen -ResX=1600 -ResY=900 -FarwingAutoShots
+```
+
+Schaltet Tageszeiten und Wetter durch, fotografiert dazu den Falken aus der Nähe, legt die Bilder in `unreal/Farwing/Saved/Screenshots/` ab und beendet sich. Läuft auch bei ausgeschaltetem Bildschirm.

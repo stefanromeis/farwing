@@ -12,4 +12,16 @@ class FARWING_API AFarwingGameMode : public AGameModeBase
 
 public:
 	AFarwingGameMode();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	/** Kommandozeile -FarwingAutoShots: schaltet Tageszeiten und Wetter durch, macht Screenshots
+	 *  (Saved/Screenshots) und beendet das Spiel – zum Prüfen ohne Mitspielen. */
+	bool bAutoShots = false;
+	float AutoTime = 0.f;
+	int32 AutoStep = 0;
 };
