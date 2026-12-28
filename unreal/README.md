@@ -72,7 +72,7 @@ Play drücken (oder die Map `Desert` als Standalone starten). Der Falke startet 
 
 **Greifvögel:** Einige Bussarde kreisen in der Thermik im Umkreis von knapp 2 km. Wo sie sich hochschrauben, steht ein Bart (`AFarwingSoarers`).
 
-**Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Ein Spieltag dauert 48 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
+**Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Das Spiel beginnt um 8:30 Uhr mit Blick nach Süden. Ein Spieltag dauert 96 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
 
 ### Automatische Screenshots (ohne Mitspielen)
 

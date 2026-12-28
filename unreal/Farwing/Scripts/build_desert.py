@@ -168,11 +168,28 @@ def build_material(tex):
     rock_band = lerp(color((0.30, 0.14, 0.065)), strata, 0.7, -1750, 550)
     rock_c = mul(lerp(color((0.46, 0.27, 0.14)), rock_band, wall, -1700, 650), rock_grain_k, x=-1600, y=600)
 
-    # --- Gebirgsgranit: dunkler, gefleckt, ohne Bänder
-    gran = sample("T_Granite", uv(1000.0, -2500, 1000), -2300, 1000)
+    # --- Gebirgsgranit: ohne Bänder, aber mit Abwechslung, die man auch aus 200 m Höhe sieht:
+    # großräumige Gesteinszonen (rotbraun / graubraun / ocker), mittelgroße dunkle Flecken
+    # (Wüstenlack, Geröllfelder) und hellerer Schutt mit Sand auf flachen Absätzen
     gran_fine = sample("T_Granite", uv(170.0, -2500, 1150), -2300, 1150)
-    gran_k = mul(_r(gran, link, E), _r(gran_fine, link, E), x=-2050, y=1050)
-    mountain_c = lerp(color((0.12, 0.075, 0.05)), color((0.36, 0.23, 0.15)), saturate(mul(gran_k, const=1.6, x=-1900, y=1050)), -1750, 1050)
+    # nur die feine Körnung: die 10-m-Kachel zeichnet von oben ein Netz aus Adern
+    gran_raw = saturate(mul(_r(gran_fine, link, E), const=1.4, x=-1950, y=1050), -1850, 1050)
+    gran_k = add(mul(gran_raw, const=0.35, x=-1800, y=1000), const=0.35, x=-1750, y=1000)   # Kleinmuster nur schwach, sonst Leopardenfell
+    zone_a = E(unreal.MaterialExpressionNoise, -2300, 1250, scale=0.00006, levels=3, output_min=-0.3, output_max=1.3, quality=1, turbulence=False)
+    zone_b = E(unreal.MaterialExpressionNoise, -2300, 1350, scale=0.000022, levels=2, output_min=-0.4, output_max=1.2, quality=1, turbulence=False)
+    za, zb = saturate(zone_a, -2150, 1250), saturate(zone_b, -2150, 1350)
+    m_dark = lerp(lerp(color((0.13, 0.062, 0.038)), color((0.10, 0.078, 0.058)), za, -1950, 1200),
+                  color((0.17, 0.105, 0.05)), zb, -1800, 1200)
+    m_light = lerp(lerp(color((0.42, 0.21, 0.115)), color((0.34, 0.27, 0.20)), za, -1950, 1300),
+                   color((0.50, 0.33, 0.17)), zb, -1800, 1300)
+    m_base = lerp(m_dark, m_light, gran_k, -1700, 1250)
+    patch = E(unreal.MaterialExpressionNoise, -1900, 1450, scale=0.0006, levels=4, output_min=0.62, output_max=1.18, quality=1, turbulence=False)
+    m_patchy = mul(m_base, patch, x=-1600, y=1300)
+    nz_m = mask(E(unreal.MaterialExpressionVertexNormalWS, -2300, 1550), b=True, x=-2150, y=1550)
+    scree_n = E(unreal.MaterialExpressionNoise, -2150, 1650, scale=0.00025, levels=3, output_min=-0.12, output_max=0.12, quality=1, turbulence=False)
+    ledge = saturate(mul(add(add(nz_m, scree_n, x=-2000, y=1600), const=-0.90, x=-1900, y=1600), const=5.0, x=-1800, y=1600), -1700, 1600)
+    scree_c = lerp(m_light, sand_c, 0.55, -1650, 1500)
+    mountain_c = lerp(m_patchy, scree_c, ledge, -1500, 1300)
 
     wet_c = mul(color((0.17, 0.10, 0.050)), grain_k, x=-1600, y=1300)
 
@@ -209,7 +226,9 @@ def build_material(tex):
     # --- Normalen: Rippel auf Sand (nicht an steilen Hängen), Felsstruktur auf Fels/Granit
     flat = color((0.0, 0.0, 1.0), -800, 1900)
     sand_a = mul(weights["Sand"], add(mul(steep, const=-1.0, x=-1000, y=2000), const=1.0, x=-850, y=2000), x=-700, y=2000)
-    rock_n = sample("T_Rock_N", uv(600.0, -2500, 1900), -2300, 1900)
+    rock_n_fine = sample("T_Rock_N", uv(600.0, -2500, 1900), -2300, 1900)
+    rock_n_big = sample("T_Rock_N", uv(4500.0, -2500, 1800), -2300, 1800)   # Struktur, die man auch von weit oben sieht
+    rock_n = lerp(rock_n_fine, rock_n_big, 0.2, -2100, 1850)
     rock_a = saturate(mul(add(add(weights["Rock"], weights["Mountain"], x=-1000, y=2150), steep, x=-850, y=2150), nz, x=-700, y=2150), -550, 2150)
     n1 = lerp(flat, ripples, sand_a, -500, 1950)
     normal = lerp(n1, rock_n, rock_a, -350, 2050)
@@ -359,8 +378,8 @@ def build_atmosphere(meta):
     ppv = spawn(unreal.PostProcessVolume, label="PostProcess")
     set_props(ppv, unbound=True)
 
-    # Startpunkt in der Mitte, Blick entlang der Dünen
-    start = spawn(unreal.PlayerStart, (0, 0, 30000), (0, 0, 30), "FalconStart")
+    # Startpunkt in der Mitte, Blick nach Süden
+    start = spawn(unreal.PlayerStart, (0, 0, 30000), (0, 0, 180), "FalconStart")   # Blick nach Süden
     log("Sonne, Himmel, Nebel, Wolken und Startpunkt angelegt")
 
 

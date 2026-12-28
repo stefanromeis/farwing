@@ -7,6 +7,8 @@
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -52,7 +54,7 @@ AFarwingEnvironment::AFarwingEnvironment()
 	FFarwingWeatherParams Clear;
 	// Werte passend zum Engine-Wolkenmaterial (Standard dort: Coverage −0,2, Density 0,01)
 	Clear.CloudCoverage = -0.2f; Clear.CloudDensity = 0.01f;
-	Clear.FogDensity = 0.006f; Clear.FogFalloff = 0.035f;
+	Clear.FogDensity = 0.0035f; Clear.FogFalloff = 0.03f; Clear.FogTint = FLinearColor(0.75f, 0.78f, 0.85f);
 
 	FFarwingWeatherParams Hazy = Clear;
 	Hazy.CloudCoverage = -0.35f; Hazy.FogDensity = 0.022f; Hazy.FogFalloff = 0.02f;
@@ -99,6 +101,22 @@ void AFarwingEnvironment::FindSceneActors()
 	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 	{
 		if (It->bUnbound) { Post = *It; break; }
+	}
+	if (Post)
+	{
+		// Bildlook: etwas mehr Kontrast und Farbe, leicht warme Lichter, Vignette
+		FPostProcessSettings& S = Post->Settings;
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+		S.bOverride_ColorContrast = true;   S.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.0f, 0.95f, 1.f);
+		S.bOverride_ColorGainShadows = true;    S.ColorGainShadows = FVector4(0.98f, 0.99f, 1.02f, 1.f);
+		S.bOverride_VignetteIntensity = true;   S.VignetteIntensity = 0.35f;
+		S.bOverride_AmbientOcclusionIntensity = true; S.AmbientOcclusionIntensity = 0.7f;
+	}
+	if (TActorIterator<ASkyLight> It(World); It)
+	{
+		// weniger Himmelslicht → tiefere Schatten, das Relief kommt heraus
+		if (USkyLightComponent* SL = It->GetLightComponent()) SL->SetIntensity(0.7f);
 	}
 	if (TActorIterator<AExponentialHeightFog> It(World); It) Fog = *It;
 	if (Fog)

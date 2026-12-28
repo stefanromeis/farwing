@@ -61,11 +61,11 @@ public:
 
 	/** Uhrzeit beim Start (Stunden, 0–24) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit", meta = (ClampMin = "0", ClampMax = "24"))
-	float TimeOfDayH = 9.5f;
+	float TimeOfDayH = 8.5f;   // Vormittag: tiefe, warme Sonne von Ostsüdost, lange Schatten
 
 	/** Echte Minuten für einen ganzen Tag (48 = eine Spielstunde in zwei Minuten) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit")
-	float DayLengthMinutes = 48.f;
+	float DayLengthMinutes = 96.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit")
 	bool bAdvanceTime = true;
@@ -76,7 +76,7 @@ public:
 
 	/** Höchster Sonnenstand am Mittag (Grad) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit")
-	float NoonElevationDeg = 68.f;
+	float NoonElevationDeg = 58.f;   // nicht zu steil, sonst wird das Relief mittags flach
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wetter")
 	EFarwingWeather Weather = EFarwingWeather::Clear;
