@@ -34,9 +34,18 @@ Die Wüste entsteht aus derselben Mathematik wie im Browser-Prototyp, in zwei Sc
    ```
 
    Standard: 4033 × 4033 Punkte, 2 m Abstand → 8 km × 8 km. Größer z. B. mit `--size 8129`.
+   Das Gebirge wird dabei thermisch erodiert (Spitzen brechen ab, Schutthalden entstehen).
+
+   **Detailtexturen erzeugen** (≈ 5 s, Ausgabe in `SourceArt/Textures/`, eigene Arbeit, nicht im Repo):
+
+   ```bash
+   tracker/.venv/bin/python tools/textures/generate_textures.py
+   ```
+
+   Sandrippel und Sandkorn, Gesteinsschichten für die Tafelberge, Felsstruktur und Granit fürs Gebirge.
 
 2. **Im Unreal-Editor:** Tools → Execute Python Script… → `unreal/Farwing/Scripts/build_desert.py`
 
-   Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand, Fels, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
+   Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand mit Windrippeln, geschichteter Tafelberg-Fels, Gebirgsgranit, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
 
 Seen und Flussläufe sind vorerst trockene Senken – Wasser kommt als nächster Schritt.

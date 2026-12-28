@@ -7,6 +7,7 @@ nur vektorisiert mit NumPy. Ausgabe (in unreal/Farwing/SourceArt/Terrain/, nicht
   layer_sand.png     Malschicht „Sand“            (8 Bit, 0–255)
   layer_rock.png     Malschicht „Fels“ (Tafelberge)
   layer_wet.png      Malschicht „Ufer“ (feuchter Sand an Flüssen/Seen)
+  layer_mountain.png Malschicht „Gebirge“ (Granit, ohne Schichtbänder)
   water_mask.png     Wo Wasser steht (für spätere Seen/Flüsse)
   preview.png        farbige Übersicht
   terrain.json       Maße und Import-Werte für Unreal
@@ -142,12 +143,92 @@ def water_mask(x, z):
     return np.maximum(river, lake), np.maximum(river_bank, lake_bank)
 
 
-def height(x, z):
-    """Gibt Höhe, Wassermaske, Ufermaske, Tafelbergmaske und Wasserspiegel zurück (Meter)."""
+PROTOTYPE_EXACT = False   # True: exakt wie world.js (zum Vergleich mit dem Prototyp)
+
+
+def relief(x, z):
+    """Unreal: großräumiges Relief – Becken und Höhenzüge über mehrere Kilometer (Meter)."""
+    return fbm(x * 0.00021 + 31.7, z * 0.00021 - 17.3, 4) * 95
+
+
+def mountains(x, z, bank):
+    """Unreal: Felsgebirge (Jebel), roh (vor der Erosion). Gibt Höhe und Regionsmaske zurück."""
+    # Koordinaten verzerren, sonst laufen Grate des Simplex-Rauschens auffällig gerade
+    wx = x + fbm(x * 0.0006 + 7.7, z * 0.0006 - 3.1, 3) * 650
+    wz = z + fbm(x * 0.0006 - 9.4, z * 0.0006 + 5.2, 3) * 650
+    region = smoothstep(0.05, 0.38, fbm(wx * 0.00013 - 50.2, wz * 0.00013 + 20.9, 3)) * (1 - bank)
+    ridge = np.zeros_like(x)
+    amp, freq, weight = 0.6, 0.0007, 1.0
+    for i in range(4):   # geriffeltes fbm: feinere Grate sitzen auf den groben
+        r = 1 - np.abs(noise(wx * freq + i * 13.1, wz * freq - i * 7.7))
+        r = r ** 1.6 * weight
+        ridge += r * amp
+        weight = np.clip(r * 1.4, 0, 1)
+        amp *= 0.42
+        freq *= 2.0
+    base = smoothstep(0.0, 1.0, region)
+    return ridge * base * 250, region
+
+
+def thermal_erosion(h: np.ndarray, cell_m: float, talus_deg: np.ndarray, iters: int, rate: float = 0.5) -> np.ndarray:
+    """Thermische Erosion: Material rutscht ab, wo der Hang steiler als der Schuttwinkel ist.
+    Bricht Nadelspitzen und Sägezahn-Grate ab und bildet Schutthalden am Fuß.
+    8 Nachbarn und ein örtlich schwankender Schuttwinkel verhindern gerade, gitterförmige Flanken."""
+    h = h.astype(np.float32).copy()
+    tan = np.tan(np.radians(talus_deg)).astype(np.float32)
+    dirs = [(0, 1, 1.0), (1, 0, 1.0), (1, 1, math.sqrt(2)), (1, -1, math.sqrt(2))]
+    k = rate / 8
+    for _ in range(iters):
+        for dy, dx, dist in dirs:
+            nb = np.roll(h, (-dy, -dx), axis=(0, 1))
+            d = h - nb
+            lim = tan * cell_m * dist
+            f = np.sign(d) * np.maximum(np.abs(d) - lim, 0) * k
+            h -= f
+            h += np.roll(f, (dy, dx), axis=(0, 1))
+    return h
+
+
+def eroded_mountains(ox: float, oz: float, n: int, sp: float, coarse: int = 4):
+    """Gebirge für den ganzen Ausschnitt: grob rechnen, erodieren, auf volle Auflösung bringen."""
+    nc = (n - 1) // coarse + 1
+    csp = sp * coarse
+    X, Z = np.meshgrid(ox + np.arange(nc) * csp, oz + np.arange(nc) * csp)
+    _, bank = water_mask(X, Z)
+    mtn, region = mountains(X, Z, bank)
+    before = float(mtn.max())
+    talus = 34 + 10 * (fbm(X * 0.004 + 4.4, Z * 0.004 - 8.8, 2) * 0.5 + 0.5)   # 34–44°, örtlich verschieden
+    pad = 24   # Rand auffüllen, sonst tauscht die Erosion Material über den Kartenrand hinweg aus
+    mtn = thermal_erosion(np.pad(mtn, pad, mode="edge"), csp, np.pad(talus, pad, mode="edge"), iters=120)[pad:-pad, pad:-pad]
+    # zurück auf das feine Raster (Eckpunkte deckungsgleich)
+    idx = (np.arange(n) / coarse).astype(np.float32)
+    mx, my = np.meshgrid(idx, idx)
+    # linear + leicht weichzeichnen: kubisch hinterließ ein feines Gittermuster in den Hängen
+    up = lambda a: cv2.GaussianBlur(cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR,
+                                              borderMode=cv2.BORDER_REPLICATE), (0, 0), coarse * 0.6)
+    mtn_f, reg_f = up(mtn), np.clip(up(region), 0, 1)
+    # feine Felsstruktur zurückgeben, die beim groben Rechnen fehlt
+    Xf, Zf = np.meshgrid(ox + np.arange(n) * sp, oz + np.arange(n) * sp)
+    detail = fbm(Xf * 0.011 + 3.3, Zf * 0.011 - 1.1, 3) * 2.5   # feinere Struktur liefert die Fels-Normalmap
+    mtn_f = np.maximum(mtn_f + detail * smoothstep(5, 40, mtn_f), 0)
+    print(f"  Gebirge: höchste Spitze {before:.0f} m → nach Erosion {float(mtn.max()):.0f} m")
+    return mtn_f.astype(np.float32), reg_f.astype(np.float32)
+
+
+def height(x, z, mtn_pre=None):
+    """Gibt Höhe, Wassermaske, Ufermaske, Felsmaske, Wasserspiegel und Gebirgsmaske zurück (Meter).
+    mtn_pre: vorab erodiertes Gebirge (Höhe, Region) für genau diese Punkte; sonst roh berechnet."""
     low = low_base(x, z)
+    rel = 0.0 if PROTOTYPE_EXACT else relief(x, z)
+    low = low + rel                     # Wasserspiegel folgt dem Relief, Seen bleiben in Senken
     h = low.copy()
     wet, bank = water_mask(x, z)
     dry = 1 - bank * 0.92
+    if PROTOTYPE_EXACT:
+        mtn, mregion = 0.0, 0.0
+    else:
+        mtn, mregion = mountains(x, z, bank) if mtn_pre is None else mtn_pre
+        dry = dry * (1 - 0.85 * mregion)  # im Gebirge kaum Dünen
     u = x * CA + z * SA
     v = -x * SA + z * CA
     warp = noise(u * 0.0018 + 4.1, v * 0.0011) * 70 + noise(u * 0.005, v * 0.0035 + 8.2) * 18
@@ -155,34 +236,59 @@ def height(x, z):
     h += dune((u + warp) / 230) * 30 * amp * dry
     u2 = x * CA2 + z * SA2
     h += dune((u2 + warp * 0.4) / 63) * 4.5 * (0.5 + 0.5 * noise(x * 0.0031, z * 0.0031 + 2.2)) * dry
+    if not PROTOTYPE_EXACT:
+        # Riesendünen (Draa): lange Rücken, auf denen die kleinen Dünen sitzen; nur in „Dünenmeeren“
+        sea = smoothstep(-0.25, 0.45, noise(x * 0.00028 + 3.1, z * 0.00028 - 6.6))
+        h += dune((u + warp * 2.5) / 1350) * 62 * sea * dry
+        h += mtn
     h = np.where(wet > 0, lerp(h, low - 7, smoothstep(0, 1, wet)), h)
 
     m = fbm(x * 0.00032 + 71.3, z * 0.00032 - 23.1, 3)
     mesa = smoothstep(0.36, 0.44, m) * (1 - bank)
-    steps = np.floor(mesa * 3.999) / 3
+    if PROTOTYPE_EXACT:
+        mesa_h = mesa
+        steps = np.floor(mesa * 3.999) / 3
+        detail, keep = 4.0, 0.3
+    else:
+        mesa = mesa * (1 - mregion)       # keine Tafelberge mitten im Gebirge
+        # Unreal: Terrassen als steile, aber stetige Stufen statt Höhensprüngen (sonst senkrechte Streifen
+        # an den Wänden), dazu glattere, steinige Plateaus ohne Dünenbuckel.
+        t = mesa * 3.0
+        steps = (np.floor(t) + smoothstep(0.3, 1.0, t - np.floor(t))) / 3.0
+        detail, keep = 1.6, 0.05
     prof = lerp(mesa, steps, 0.5)
     top = 115 + noise(x * 0.0025 + 5, z * 0.0025) * 18
     k = np.minimum(1, mesa * 1.6)
-    hm = h * (1 - 0.7 * k) + top * prof + fbm(x * 0.02, z * 0.02, 2) * 4 * k
+    rough = fbm(x * 0.02, z * 0.02, 2) * detail + (0 if PROTOTYPE_EXACT else noise(x * 0.09, z * 0.09) * 0.35)
+    # Plateau-Oberkante sitzt auf dem Relief (rel = 0 im Prototyp-Modus)
+    hm = h * (1 - (1 - keep) * k) + (top + rel) * prof + rel * k * (1 - prof) + rough * k
     h = np.where(mesa > 0, hm, h)
-    return h, wet, bank, mesa, low - 4
+    if not PROTOTYPE_EXACT:
+        # Schuttfuß: flacher Hang aus Geröll rund um die Wände
+        foot = smoothstep(0.30, 0.40, m) * (1 - bank) * (1 - mregion)
+        h = h + top * 0.11 * foot * (1 - k)
+        mesa = np.maximum(mesa, foot * 0.35)
+        # Fels im Gebirge, an Graten mehr als in den Tälern
+    mount = np.zeros_like(h) if PROTOTYPE_EXACT else smoothstep(4, 30, mtn) * smoothstep(0.2, 0.6, mregion)   # Gebirgsfels
+    return h, wet, bank, mesa, low - 4, mount
 
 
 # ---------------------------------------------------------------- Ausgabe
 
 def find_origin(extent: float) -> tuple[float, float]:
-    """Sucht einen Ausschnitt mit Seen, Fluss und Tafelbergen (grobes Raster)."""
+    """Sucht einen Ausschnitt mit Seen, Fels und viel Relief (grobes Raster)."""
     best, best_score = (0.0, 0.0), -1e9
     n = 48
     lin = np.linspace(0, extent, n)
     for oz in range(-24000, 24001, 4000):
         for ox in range(-24000, 24001, 4000):
             X, Z = np.meshgrid(ox + lin, oz + lin)
-            h, wet, bank, mesa, wl = height(X, Z)
+            h, wet, bank, mesa, wl, mount = height(X, Z)
             water = float(np.mean((wet > 0.5) & (h < wl)))
-            rock = float(np.mean(mesa > 0.3))
-            # etwas Wasser (2–6 %), ein paar Tafelberge (5–15 %), Rest Dünen
-            score = -abs(water - 0.04) * 8 - abs(rock - 0.10) * 4
+            rock = float(np.mean(np.maximum(mesa, mount) > 0.3))
+            span = float(np.percentile(h, 98) - np.percentile(h, 2))
+            # etwas Wasser (≈4 %), Fels (≈15 %), viel Höhenunterschied
+            score = -abs(water - 0.04) * 8 - abs(rock - 0.15) * 4 + min(span, 300) / 300
             if score > best_score:
                 best, best_score = (float(ox), float(oz)), score
     return best
@@ -205,31 +311,37 @@ def main() -> None:
     BANK = np.empty((n, n), np.float32)
     MESA = np.empty((n, n), np.float32)
     WL = np.empty((n, n), np.float32)
+    MOUNT = np.empty((n, n), np.float32)
     xs = ox + np.arange(n) * sp
     t0 = time.time()
     chunk = 128
+    MTN, REG = eroded_mountains(ox, oz, n, sp)
     for r0 in range(0, n, chunk):
         r1 = min(n, r0 + chunk)
         X, Z = np.meshgrid(xs, oz + np.arange(r0, r1) * sp)
-        h, wet, bank, mesa, wl = height(X, Z)
-        H[r0:r1], WET[r0:r1], BANK[r0:r1], MESA[r0:r1], WL[r0:r1] = h, wet, bank, mesa, wl
+        h, wet, bank, mesa, wl, mount = height(X, Z, (MTN[r0:r1], REG[r0:r1]))
+        H[r0:r1], WET[r0:r1], BANK[r0:r1], MESA[r0:r1], WL[r0:r1], MOUNT[r0:r1] = h, wet, bank, mesa, wl, mount
         print(f"\r  {r1 / n * 100:5.1f} %", end="", flush=True)
     print(f"  ({time.time() - t0:.0f} s)")
 
     # Unreal: Höhe(cm) = (Wert − 32768) · ZScale / 128. Mit ZScale 100 → ±256 m, Auflösung 7,8 mm.
-    z_scale = 100.0
+    # Z-Skalierung so wählen, dass der Höhenbereich hineinpasst (in 50er-Schritten)
+    need = max(abs(float(H.min())), abs(float(H.max()))) * 1.05
+    z_scale = max(100.0, math.ceil(need / 2.56 / 50) * 50)
     h16 = np.clip(np.round(H * 100 * 128 / z_scale + 32768), 0, 65535).astype(np.uint16)
     OUT.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(OUT / "heightmap.png"), h16)
 
     water = ((WET > 0.5) & (H < WL)).astype(np.float32)
-    rock = np.clip(MESA * 1.6, 0, 1)
-    wet_sand = np.clip(BANK * 1.4, 0, 1) * (1 - rock)
-    sand = np.clip(1 - rock - wet_sand, 0, 1)
+    mountain = np.clip(MOUNT * 1.3, 0, 1)
+    rock = np.clip(MESA * 1.6, 0, 1) * (1 - mountain)
+    wet_sand = np.clip(BANK * 1.4, 0, 1) * np.clip(1 - rock - mountain, 0, 1)
+    sand = np.clip(1 - rock - mountain - wet_sand, 0, 1)
     to8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)
     cv2.imwrite(str(OUT / "layer_sand.png"), to8(sand))
     cv2.imwrite(str(OUT / "layer_rock.png"), to8(rock))
     cv2.imwrite(str(OUT / "layer_wet.png"), to8(wet_sand))
+    cv2.imwrite(str(OUT / "layer_mountain.png"), to8(mountain))
     cv2.imwrite(str(OUT / "water_mask.png"), to8(water))
 
     # farbige Übersicht (1024 px) mit Schummerung
@@ -240,7 +352,7 @@ def main() -> None:
     rock_c = np.array([70, 100, 150], np.float32)
     wet_c = np.array([80, 120, 150], np.float32)
     water_c = np.array([110, 90, 40], np.float32)
-    rs = cv2.resize(rock, (1024, 1024))[..., None]
+    rs = cv2.resize(np.maximum(rock, mountain), (1024, 1024))[..., None]
     ws = cv2.resize(wet_sand, (1024, 1024))[..., None]
     wa = cv2.resize(water, (1024, 1024))[..., None]
     col = sand_c * (1 - rs - ws) + rock_c * rs + wet_c * ws
@@ -252,7 +364,7 @@ def main() -> None:
         "size": n, "spacing_m": sp, "extent_m": extent, "origin_prototype_xz": [ox, oz],
         "height_min_m": float(H.min()), "height_max_m": float(H.max()),
         "water_level_mean_m": float(WL[water > 0].mean()) if water.any() else None,
-        "water_fraction": float(water.mean()), "rock_fraction": float((rock > 0.5).mean()),
+        "water_fraction": float(water.mean()), "rock_fraction": float((rock > 0.5).mean()), "mountain_fraction": float((mountain > 0.5).mean()),
         "unreal_import": {
             "location_cm": [-extent * 50, -extent * 50, 0],
             "scale": [sp * 100, sp * 100, z_scale],
