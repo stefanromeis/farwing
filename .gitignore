@@ -30,3 +30,11 @@ unreal/**/.idea/
 # Tracker-Modelle (werden beim Start geladen)
 tracker/models/
 tracker/settings.json
+
+# Erzeugte Geländedaten (tools/terrain/generate_heightmap.py)
+unreal/Farwing/SourceArt/Terrain/
+
+# Von Scripts/build_desert.py erzeugt – wird bei Bedarf neu gebaut (ca. 150 MB)
+unreal/Farwing/Content/Maps/Desert.umap
+unreal/Farwing/Content/Maps/Desert_BuiltData.uasset
+unreal/Farwing/Content/Farwing/Landscape/

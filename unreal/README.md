@@ -22,3 +22,21 @@ Die Ordner `Binaries/`, `Intermediate/`, `Saved/` und `DerivedDataCache/` erzeug
 ## Assets
 
 Megascans- und Fab-Assets dürfen nicht als Rohdateien weitergegeben werden. Deshalb ist das Repo privat.
+
+## Wüstenwelt bauen
+
+Die Wüste entsteht aus derselben Mathematik wie im Browser-Prototyp, in zwei Schritten:
+
+1. **Höhenkarte erzeugen** (≈ 15 s, Ausgabe in `SourceArt/Terrain/`, nicht im Repo):
+
+   ```bash
+   tracker/.venv/bin/python tools/terrain/generate_heightmap.py
+   ```
+
+   Standard: 4033 × 4033 Punkte, 2 m Abstand → 8 km × 8 km. Größer z. B. mit `--size 8129`.
+
+2. **Im Unreal-Editor:** Tools → Execute Python Script… → `unreal/Farwing/Scripts/build_desert.py`
+
+   Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand, Fels, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
+
+Seen und Flussläufe sind vorerst trockene Senken – Wasser kommt als nächster Schritt.
