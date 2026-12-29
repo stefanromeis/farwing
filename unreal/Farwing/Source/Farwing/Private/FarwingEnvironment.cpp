@@ -7,9 +7,11 @@
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "FarwingSettings.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/PostProcessVolume.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Components/LightComponent.h"
@@ -54,7 +56,7 @@ AFarwingEnvironment::AFarwingEnvironment()
 	FFarwingWeatherParams Clear;
 	// Werte passend zum Engine-Wolkenmaterial (Standard dort: Coverage −0,2, Density 0,01)
 	Clear.CloudCoverage = -0.2f; Clear.CloudDensity = 0.01f;
-	Clear.FogDensity = 0.0035f; Clear.FogFalloff = 0.03f; Clear.FogTint = FLinearColor(0.75f, 0.78f, 0.85f);
+	Clear.FogDensity = 0.0016f; Clear.FogFalloff = 0.03f; Clear.FogTint = FLinearColor(0.75f, 0.78f, 0.85f);
 
 	FFarwingWeatherParams Hazy = Clear;
 	Hazy.CloudCoverage = -0.35f; Hazy.FogDensity = 0.022f; Hazy.FogFalloff = 0.02f;
@@ -62,7 +64,7 @@ AFarwingEnvironment::AFarwingEnvironment()
 	Hazy.ThermalFactor = 1.1f;
 
 	FFarwingWeatherParams Cloudy = Clear;
-	Cloudy.CloudCoverage = 0.15f; Cloudy.CloudDensity = 0.02f; Cloudy.FogDensity = 0.01f;
+	Cloudy.CloudCoverage = 0.15f; Cloudy.CloudDensity = 0.02f; Cloudy.FogDensity = 0.006f;
 	Cloudy.SunFactor = 0.5f; Cloudy.WindFactor = 1.6f; Cloudy.Gustiness = 0.55f; Cloudy.ThermalFactor = 0.45f;
 
 	FFarwingWeatherParams Storm = Clear;
@@ -96,7 +98,20 @@ void AFarwingEnvironment::FindSceneActors()
 	{
 		Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 		SunBaseIntensity = Sun->GetLightComponent()->Intensity;
-		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent())) L->SetForwardShadingPriority(1);
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			L->SetForwardShadingPriority(1);
+			// Lichtstrahlen: Strahlenkranz um die Sonne, Schattenstrahlen hinter Bergen und Wolken
+			L->bEnableLightShaftBloom = true;
+			L->BloomScale = 0.25f;
+			L->BloomThreshold = 0.15f;
+			L->BloomMaxBrightness = 6.f;
+			L->BloomTint = FColor(255, 226, 180);
+			L->bEnableLightShaftOcclusion = true;
+			L->OcclusionMaskDarkness = 0.35f;
+			L->OcclusionDepthRange = 200000.f;
+			L->MarkRenderStateDirty();
+		}
 	}
 	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 	{
@@ -107,11 +122,32 @@ void AFarwingEnvironment::FindSceneActors()
 		// Bildlook: etwas mehr Kontrast und Farbe, leicht warme Lichter, Vignette
 		FPostProcessSettings& S = Post->Settings;
 		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
-		S.bOverride_ColorContrast = true;   S.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+		S.bOverride_ColorContrast = true;   S.ColorContrast = FVector4(1.15f, 1.15f, 1.15f, 1.f);
 		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.0f, 0.95f, 1.f);
 		S.bOverride_ColorGainShadows = true;    S.ColorGainShadows = FVector4(0.98f, 0.99f, 1.02f, 1.f);
 		S.bOverride_VignetteIntensity = true;   S.VignetteIntensity = 0.35f;
 		S.bOverride_AmbientOcclusionIntensity = true; S.AmbientOcclusionIntensity = 0.7f;
+		// Sonne: kräftiger Bloom und Linsenreflexe, die nur von sehr hellen Stellen (Sonnenscheibe) kommen
+		S.bOverride_BloomIntensity = true;      S.BloomIntensity = 0.9f;
+		S.bOverride_BloomThreshold = true;      S.BloomThreshold = -1.f;
+		S.bOverride_LensFlareIntensity = true;  S.LensFlareIntensity = 1.4f;
+		S.bOverride_LensFlareThreshold = true;  S.LensFlareThreshold = 6.f;
+		S.bOverride_LensFlareBokehSize = true;  S.LensFlareBokehSize = 4.f;
+		S.bOverride_LensFlareTint = true;       S.LensFlareTint = FLinearColor(1.f, 0.88f, 0.7f);
+		// tiefere Schwarztöne gegen den milchigen Eindruck
+		S.bOverride_ToneCurveAmount = true;     S.ToneCurveAmount = 1.f;
+		S.bOverride_FilmToe = true;             S.FilmToe = 0.62f;
+		S.bOverride_FilmBlackClip = true;       S.FilmBlackClip = 0.004f;
+	}
+	if (TActorIterator<ASkyAtmosphere> It(World); It)
+	{
+		// weniger Dunst-Streulicht in der Luft, klarerer blauer Himmel, Sonnenhof enger um die Scheibe
+		if (USkyAtmosphereComponent* A = It->GetComponent())
+		{
+			A->SetMieScatteringScale(0.0022f);
+			A->SetMieAnisotropy(0.86f);
+			A->SetRayleighScatteringScale(0.0362f);
+		}
 	}
 	if (TActorIterator<ASkyLight> It(World); It)
 	{
@@ -180,13 +216,16 @@ void AFarwingEnvironment::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	HandleInput();
 
-	if (bAdvanceTime && DayLengthMinutes > 0.f)
+	const FFarwingSettings& Set = FFarwingSettings::Get();
+	const float DayLen = Set.DayLengthMinutes;   // Menü; 0 = Zeit steht (Zeitraffer T läuft trotzdem)
+	if (bAdvanceTime && (DayLen > 0.f || bTimeLapse))
 	{
-		TimeOfDayH += DeltaSeconds * 24.f / (DayLengthMinutes * 60.f) * (bTimeLapse ? TimeLapseFactor : 1.f);
+		const float Minutes = DayLen > 0.f ? DayLen : 96.f;   // stehende Zeit: Zeitraffer wie bei 96 min
+		TimeOfDayH += DeltaSeconds * 24.f / (Minutes * 60.f) * (bTimeLapse ? TimeLapseFactor : 1.f);
 	}
 	TimeOfDayH = FMath::Fmod(TimeOfDayH + 24.f, 24.f);
 
-	if (AutoWeatherMinutes > 0.f && (WeatherTimer += DeltaSeconds) > AutoWeatherMinutes * 60.f)
+	if (Set.bAutoWeather && AutoWeatherMinutes > 0.f && (WeatherTimer += DeltaSeconds) > AutoWeatherMinutes * 60.f)
 	{
 		// zufälliger Wechsel, Sandsturm seltener
 		const float R = FMath::FRand();
@@ -213,7 +252,7 @@ void AFarwingEnvironment::ApplyTimeOfDay()
 	const float DayAngle = (TimeOfDayH - 6.f) / 12.f * UE_PI;   // 0 bei Aufgang, π bei Untergang
 	const float S = FMath::Sin(DayAngle);
 	SunElevation = S >= 0.f ? S * NoonElevationDeg : S * 30.f;   // nachts höchstens 30° unter dem Horizont
-	const float Azimuth = 90.f + (TimeOfDayH - 6.f) * 15.f;   // Osten = 90°, Süden = 180°
+	const float Azimuth = SunAzimuthAt(TimeOfDayH);   // Osten = 90°, Süden = 180°
 
 	const float Day = FMath::SmoothStep(-6.f, 6.f, SunElevation);   // Dämmerung um den Horizont
 	DayFactor = Day;
@@ -221,7 +260,9 @@ void AFarwingEnvironment::ApplyTimeOfDay()
 	{
 		// die Belichtungsautomatik würde die Nacht zum trüben Tag aufhellen
 		Post->Settings.bOverride_AutoExposureBias = true;
-		Post->Settings.AutoExposureBias = FMath::Lerp(-2.5f, 1.f, Day);   // +1 ist der UE5-Standard
+		const FFarwingSettings& Set = FFarwingSettings::Get();
+		Post->Settings.AutoExposureBias = FMath::Lerp(-2.5f, 1.f, Day) + Set.Brightness;   // +1 ist der UE5-Standard
+		Post->Settings.ColorSaturation = FVector4(Set.Saturation, Set.Saturation, Set.Saturation, 1.f);
 	}
 	if (Sun && Sun->GetLightComponent())
 	{

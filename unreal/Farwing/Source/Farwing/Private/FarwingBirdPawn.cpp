@@ -1,8 +1,10 @@
 #include "FarwingBirdPawn.h"
+#include "FarwingEnvironment.h"
 #include "Farwing.h"
 #include "FarwingTrackerReceiver.h"
 #include "FarwingBirdModel.h"
 #include "FarwingWater.h"
+#include "FarwingSettings.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
 
@@ -67,6 +69,17 @@ AFarwingBirdPawn::AFarwingBirdPawn()
 	WingL = MakeProc(TEXT("WingL"), ShoulderL);
 	WingR = MakeProc(TEXT("WingR"), ShoulderR);
 
+	// Strömungslinien hinter den Flügelspitzen, Punkte in Weltkoordinaten
+	for (int32 i = 0; i < 2; ++i)
+	{
+		UProceduralMeshComponent* T = MakeProc(i == 0 ? TEXT("TrailL") : TEXT("TrailR"), Root);
+		T->SetCastShadow(false);
+		T->SetUsingAbsoluteLocation(true);
+		T->SetUsingAbsoluteRotation(true);
+		T->SetUsingAbsoluteScale(true);
+		Trails[i] = T;
+	}
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(Root);
 	CameraBoom->TargetArmLength = 450.f;
@@ -109,40 +122,56 @@ void AFarwingBirdPawn::BeginPlay()
 	}
 
 	StartCm = GetActorLocation();
+	FaceSun();
 	ResetFlight();
+}
+
+void AFarwingBirdPawn::FaceSun()
+{
+	// Start mit Blick in die Sonne (Gierwinkel = Kompassrichtung)
+	float H = GetDefault<AFarwingEnvironment>()->GetTimeOfDayH();
+	if (TActorIterator<AFarwingEnvironment> It(GetWorld()); It) H = It->GetTimeOfDayH();
+	SetActorRotation(FRotator(0.f, AFarwingEnvironment::SunAzimuthAt(FMath::Fmod(H + 24.f, 24.f)), 0.f));
 }
 
 void AFarwingBirdPawn::BuildProceduralBird()
 {
 	using namespace FarwingBirdModel;
-	FarwingBirdModel::BuildBody(BodyProc);
-	FarwingBirdModel::BuildTail(TailProc);
-	FarwingBirdModel::BuildWing(WingR, 1.f);
-	FarwingBirdModel::BuildWing(WingL, -1.f);
+	const FPalette Pal = FPalette::Falcon();
+	BuildBody(BodyProc, Pal);
+	BuildTail(TailProc, Pal);
+	BuildWing(WingR, 1.f, Pal);
+	BuildWing(WingL, -1.f, Pal);
 
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	if (!Base) return;
-	const FLinearColor Colors[SlotCount] = {
-		FLinearColor(0.045f, 0.05f, 0.06f),     // Rücken: schiefergrau
-		FLinearColor(0.46f, 0.40f, 0.31f),      // Bauch: cremefarben
-		FLinearColor(0.012f, 0.012f, 0.014f),   // Kappe, Handschwingen
-		FLinearColor(0.80f, 0.55f, 0.08f),      // Schnabel, Füße
-	};
 	BirdMats.Reset();
-	for (const FLinearColor& C : Colors)
+	if (UMaterialInterface* VertexMat = LoadVertexMaterial())
 	{
-		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-		M->SetVectorParameterValue(TEXT("Color"), C);
-		BirdMats.Add(M);
+		// Gefiederzeichnung aus den Vertexfarben
+		for (UProceduralMeshComponent* C : { BodyProc.Get(), TailProc.Get(), WingL.Get(), WingR.Get() })
+		{
+			for (int32 i = 0; i < C->GetNumSections(); ++i) C->SetMaterial(i, VertexMat);
+		}
 	}
-	auto Apply = [this](UProceduralMeshComponent* Mesh, const ESlot* Slots, int32 Num)
+	else if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
 	{
-		for (int32 i = 0; i < Num; ++i) Mesh->SetMaterial(i, BirdMats[Slots[i]]);
-	};
-	Apply(BodyProc, BodySlots, UE_ARRAY_COUNT(BodySlots));
-	Apply(TailProc, TailSlots, UE_ARRAY_COUNT(TailSlots));
-	Apply(WingL, WingSlots, UE_ARRAY_COUNT(WingSlots));
-	Apply(WingR, WingSlots, UE_ARRAY_COUNT(WingSlots));
+		// ohne build_desert.py: eine Grundfarbe je Mesh-Section
+		for (int32 i = 0; i < SlotCount; ++i)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+			M->SetVectorParameterValue(TEXT("Color"), Pal.Slot(static_cast<ESlot>(i)));
+			BirdMats.Add(M);
+		}
+		auto Apply = [this](UProceduralMeshComponent* Mesh, const ESlot* Slots, int32 Num)
+		{
+			for (int32 i = 0; i < Num; ++i) Mesh->SetMaterial(i, BirdMats[Slots[i]]);
+		};
+		Apply(BodyProc, BodySlots, UE_ARRAY_COUNT(BodySlots));
+		Apply(TailProc, TailSlots, UE_ARRAY_COUNT(TailSlots));
+		Apply(WingL, WingSlots, UE_ARRAY_COUNT(WingSlots));
+		Apply(WingR, WingSlots, UE_ARRAY_COUNT(WingSlots));
+	}
+	TrailMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Farwing/Birds/M_WingTrail.M_WingTrail"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	for (UProceduralMeshComponent* T : Trails) if (T && TrailMat) T->SetMaterial(0, TrailMat);
 }
 
 float AFarwingBirdPawn::GetHeadingDeg() const
@@ -167,6 +196,18 @@ void AFarwingBirdPawn::ResetFlight()
 	Climb = 0.f; AGL = StartHeightM; Updraft = 0.f;
 	bGrounded = false;
 	SetActorLocationAndRotation(PosCm, FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(Yaw), 0.f));
+}
+
+void AFarwingBirdPawn::PlaceBird(FVector WorldCm, float YawDeg, float HeightM, float SpeedMS)
+{
+	const float KeepHeight = StartHeightM;
+	StartCm = WorldCm;
+	StartHeightM = HeightM;
+	SetActorRotation(FRotator(0.f, YawDeg, 0.f));
+	ResetFlight();
+	StartHeightM = KeepHeight;
+	Speed = SpeedMS;
+	TrailPoints[0].Reset(); TrailPoints[1].Reset();
 }
 
 bool AFarwingBirdPawn::TraceGround(const FVector& AtCm, float& OutGroundZCm) const
@@ -207,7 +248,7 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 
 	if (PC)
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::R)) ResetFlight();
+		if (PC->WasInputKeyJustPressed(EKeys::R)) { FaceSun(); ResetFlight(); }
 		if (PC->WasInputKeyJustPressed(EKeys::H)) { bShowHelp = !bShowHelp; HelpTimer = -1.f; }
 		if (PC->WasInputKeyJustPressed(EKeys::Tab))
 		{
@@ -219,6 +260,7 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 	const float Kp = (Down(EKeys::W) || Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::S) || Down(EKeys::Down) ? 1.f : 0.f);
 	const float Kr = (Down(EKeys::D) || Down(EKeys::Right) ? 1.f : 0.f) - (Down(EKeys::A) || Down(EKeys::Left) ? 1.f : 0.f);
 	const float Kl = (Down(EKeys::E) ? 1.f : 0.f) - (Down(EKeys::Q) ? 1.f : 0.f);
+	const FFarwingSettings& Set = FFarwingSettings::Get();
 	KbPitch = Approach(KbPitch, Kp, Kp != 0.f ? 3.f : 5.f, Dt);
 	KbRoll = Approach(KbRoll, Kr, Kr != 0.f ? 3.f : 5.f, Dt);
 	KbLook = Approach(KbLook, Kl, 3.f, Dt);
@@ -230,9 +272,10 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 		In.Pitch = T.Pitch; In.Roll = T.Turn; In.Look = T.Look; In.Flap = T.Flap; In.Tuck = T.Tuck;
 	}
 
-	// Gamepad und Tastatur kommen immer dazu
-	In.Pitch = FMath::Clamp(In.Pitch + KbPitch + Axis(EKeys::Gamepad_LeftY), -1.f, 1.f);
-	In.Roll = FMath::Clamp(In.Roll + KbRoll + Axis(EKeys::Gamepad_LeftX), -1.f, 1.f);
+	// Gamepad und Tastatur kommen immer dazu; Empfindlichkeit und Umkehr aus den Einstellungen
+	const float PitchSign = Set.bInvertPitch ? -1.f : 1.f;
+	In.Pitch = FMath::Clamp((In.Pitch + KbPitch + Axis(EKeys::Gamepad_LeftY)) * PitchSign * Set.SteerSensitivity, -1.f, 1.f);
+	In.Roll = FMath::Clamp((In.Roll + KbRoll + Axis(EKeys::Gamepad_LeftX)) * Set.SteerSensitivity, -1.f, 1.f);
 	In.Look = FMath::Clamp(In.Look + KbLook + Axis(EKeys::Gamepad_RightX), -1.f, 1.f);
 	In.Flap = FMath::Max3(In.Flap, Down(EKeys::SpaceBar) ? 1.f : 0.f, Axis(EKeys::Gamepad_RightTriggerAxis));
 	In.Tuck = FMath::Max3(In.Tuck, Down(EKeys::LeftShift) || Down(EKeys::RightShift) ? 1.f : 0.f, Axis(EKeys::Gamepad_LeftTriggerAxis));
@@ -350,6 +393,9 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 
 	// Kamera: Abstand und Bildwinkel wachsen mit dem Tempo, leichte Schräglage, Umschauen
 	LookSmoothed = Approach(LookSmoothed, LookInput, 4.f, Dt);
+	const FFarwingSettings& Set = FFarwingSettings::Get();
+	CameraBoom->CameraLagSpeed = 6.f / FMath::Max(Set.CameraSmoothing, 0.1f);
+	CameraBoom->CameraRotationLagSpeed = 4.f / FMath::Max(Set.CameraSmoothing, 0.1f);
 	CameraBoom->bEnableCameraLag = CamOverrideArm <= 0.f;   // feste Kamera ohne Nachziehen, sonst rutscht der Vogel aus dem Bild
 	CameraBoom->bEnableCameraRotationLag = CamOverrideArm <= 0.f;
 	if (CamOverrideArm > 0.f)
@@ -360,13 +406,73 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 	}
 	else
 	{
-		CameraBoom->TargetArmLength = 420.f + Speed * 3.5f;
+		CameraBoom->TargetArmLength = (420.f + Speed * 3.5f) * Set.CameraDistance;
 		CameraBoom->SocketOffset = FVector(0, 0, 60);
 		CameraBoom->SetRelativeRotation(FRotator(-8.f, LookSmoothed * 100.f, 0.f));
 	}
 	Camera->SetRelativeRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Roll) * 0.3f * (1.f - FMath::Abs(LookSmoothed))));
-	const float TargetFov = 70.f + FMath::Clamp((Speed - 18.f) * 0.4f, 0.f, 30.f);
+	const float TargetFov = Set.FieldOfView + FMath::Clamp((Speed - 18.f) * 0.4f, 0.f, 30.f);
 	Camera->SetFieldOfView(Approach(Camera->FieldOfView, TargetFov, 2.f, Dt));
+}
+
+void AFarwingBirdPawn::UpdateTrails(float Dt)
+{
+	// Randwirbel an den Flügelspitzen: sichtbar bei hohem Tempo und unter Last (enge Kurve, Abfangen)
+	const float Load = 1.f / FMath::Max(FMath::Cos(Roll), 0.3f) + FMath::Max(0.f, Climb) * 0.03f;
+	const float Strength = FFarwingSettings::Get().bWingTrails && TrailMat && !bGrounded
+		? FMath::Clamp(FMath::Max((Speed - 22.f) / 16.f, (Load - 1.3f) / 0.8f), 0.f, 1.f) * (1.f - Tuck * 0.3f) : 0.f;
+	TrailStrength = Approach(TrailStrength, Strength, 3.f, Dt);
+	TrailClock += Dt;
+
+	constexpr float Life = 0.9f;   // Sekunden
+	constexpr float SampleEvery = 0.02f;
+	const bool bSample = TrailClock - LastTrailSample >= SampleEvery;
+	if (bSample) LastTrailSample = TrailClock;
+
+	USceneComponent* Shoulders[2] = { ShoulderL.Get(), ShoulderR.Get() };
+	UProceduralMeshComponent* Wings[2] = { WingL.Get(), WingR.Get() };
+	for (int32 s = 0; s < 2; ++s)
+	{
+		TArray<FTrailPoint>& Pts = TrailPoints[s];
+		UProceduralMeshComponent* Mesh = Trails[s];
+		if (!Mesh || !Wings[s]) continue;
+		const float Side = s == 0 ? -1.f : 1.f;
+		const FTransform WT = Wings[s]->GetComponentTransform();
+		const FVector Tip = WT.TransformPosition(FarwingBirdModel::WingTip(Side));
+		const FVector Span = Shoulders[s]->GetRightVector() * Side;
+		if (bSample) Pts.Insert({ Tip, Span, TrailClock, TrailStrength }, 0);
+		else if (Pts.Num() > 0) { Pts[0].Pos = Tip; Pts[0].Span = Span; }   // neuester Punkt klebt an der Spitze
+		while (Pts.Num() > 0 && TrailClock - Pts.Last().Born > Life) Pts.Pop();
+
+		bool bVisible = false;
+		for (const FTrailPoint& P : Pts) bVisible |= P.Strength > 0.01f;
+		if (!bVisible || Pts.Num() < 2)
+		{
+			if (Mesh->GetNumSections() > 0) Mesh->ClearAllMeshSections();
+			continue;
+		}
+		TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FColor> C;
+		for (int32 k = 0; k < Pts.Num(); ++k)
+		{
+			const FTrailPoint& P = Pts[k];
+			const float Age = FMath::Clamp((TrailClock - P.Born) / Life, 0.f, 1.f);
+			const float HalfW = 0.6f + Age * 5.f;                      // Wirbel weitet sich auf
+			const float Alpha = P.Strength * FMath::Square(1.f - Age) * FMath::Min(1.f, k * 0.5f);
+			const FColor Col(255, 255, 255, static_cast<uint8>(FMath::Clamp(Alpha, 0.f, 1.f) * 255.f));
+			V.Add(P.Pos - P.Span * HalfW); V.Add(P.Pos + P.Span * HalfW);
+			const FVector Up = FVector::CrossProduct(P.Span, (k + 1 < Pts.Num() ? Pts[k + 1].Pos : P.Pos) - P.Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+			N.Add(Up); N.Add(Up);
+			C.Add(Col); C.Add(Col);
+			if (k > 0)
+			{
+				const int32 A = (k - 1) * 2;
+				T.Append({ A, A + 1, A + 3, A, A + 3, A + 2 });
+			}
+		}
+		TArray<FVector2D> UV; UV.Init(FVector2D::ZeroVector, V.Num());
+		Mesh->CreateMeshSection(0, V, T, N, UV, C, TArray<FProcMeshTangent>(), false);
+		Mesh->SetMaterial(0, TrailMat);
+	}
 }
 
 void AFarwingBirdPawn::DrawHud(const FFarwingFlightInput& In) const
@@ -389,6 +495,7 @@ void AFarwingBirdPawn::Tick(float DeltaSeconds)
 	const FFarwingFlightInput In = GatherInput(Dt);
 	StepFlight(Dt, In);
 	UpdateVisuals(Dt, In.Look);
+	UpdateTrails(DeltaSeconds);
 	DrawHud(In);
 }
 

@@ -10,9 +10,9 @@ public class Farwing : ModuleRules
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "ProceduralMeshComponent", "Landscape"
 		});
 
-		// UDP-Empfang der Tracker-Werte
+		// UDP-Empfang der Tracker-Werte; Mesh-Bau zur Laufzeit (Vegetation)
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"Sockets", "Networking", "Json"
+			"Sockets", "Networking", "Json", "MeshDescription", "StaticMeshDescription", "MeshConversion"
 		});
 	}
 }

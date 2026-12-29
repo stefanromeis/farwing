@@ -1,6 +1,11 @@
 #include "FarwingHUD.h"
 #include "FarwingBirdPawn.h"
 #include "FarwingEnvironment.h"
+#include "FarwingSettings.h"
+
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
 
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -60,9 +65,15 @@ void AFarwingHUD::DrawHUD()
 		if (TActorIterator<AFarwingEnvironment> It(GetWorld()); It) Env = *It;
 	}
 
+	HandleMenuInput();
 	const AFarwingBirdPawn* Bird = Cast<AFarwingBirdPawn>(GetOwningPawn());
 	if (!Bird) return;
-	if (bShowFlightData)
+	if (bMenuOpen)
+	{
+		DrawMenu();
+		return;
+	}
+	if (bShowFlightData && FFarwingSettings::Get().bShowHud)
 	{
 		DrawCompass(Bird);
 		DrawFlightPanel(Bird);
@@ -175,7 +186,7 @@ void AFarwingHUD::DrawHelp()
 		TEXT("Q E – umschauen     R – Neustart     Tab – Steuerung"),
 		TEXT("[ ] – Uhrzeit     T – Zeitraffer     G – Wetter"),
 		TEXT("Thermik (blauer Pfeil) – darin kreisen, um Höhe zu gewinnen"),
-		TEXT("H – Hilfe ein/aus"),
+		TEXT("M – Einstellungen     H – Hilfe ein/aus"),
 	};
 	const float W = 560.f * U, LineH = 30.f * U;
 	const float H = (UE_ARRAY_COUNT(Lines) + 1) * LineH + 20.f * U;
@@ -186,4 +197,110 @@ void AFarwingHUD::DrawHelp()
 	{
 		Text(Lines[i], X + 28.f * U, Y + 20.f * U + (i + 1) * LineH, 16.f, i == 5 ? ThermalBlue : Ink);
 	}
+}
+
+// ---------------------------------------------------------------- Einstellungsmenü
+
+namespace
+{
+	/** Ein Menüeintrag: Name, Wert als Text, Änderung um ±1 Schritt */
+	struct FMenuItem
+	{
+		const TCHAR* Section;
+		const TCHAR* Label;
+		TFunction<FString()> Value;
+		TFunction<void(int32)> Change;
+	};
+
+	void Step(float& V, int32 Dir, float StepSize, float Min, float Max)
+	{
+		V = FMath::Clamp(FMath::RoundToFloat((V + Dir * StepSize) / StepSize) * StepSize, Min, Max);
+	}
+
+	TArray<FMenuItem> MenuItems()
+	{
+		FFarwingSettings& S = FFarwingSettings::Get();
+		auto OnOff = [](bool b) { return FString(b ? TEXT("an") : TEXT("aus")); };
+		auto Pct = [](float v) { return FString::Printf(TEXT("%.0f %%"), v * 100.f); };
+		static const TCHAR* QualityNames[] = { TEXT("Niedrig"), TEXT("Mittel"), TEXT("Hoch"), TEXT("Episch") };
+		static const float DayLengths[] = { 0.f, 24.f, 48.f, 96.f, 192.f };
+		return {
+			{ TEXT("Steuerung"), TEXT("Empfindlichkeit"), [&S, Pct] { return Pct(S.SteerSensitivity); }, [&S](int32 d) { Step(S.SteerSensitivity, d, 0.1f, 0.5f, 2.f); } },
+			{ nullptr, TEXT("Höhenruder umkehren"), [&S, OnOff] { return OnOff(S.bInvertPitch); }, [&S](int32) { S.bInvertPitch = !S.bInvertPitch; } },
+			{ TEXT("Kamera"), TEXT("Abstand"), [&S, Pct] { return Pct(S.CameraDistance); }, [&S](int32 d) { Step(S.CameraDistance, d, 0.1f, 0.6f, 1.8f); } },
+			{ nullptr, TEXT("Bildwinkel"), [&S] { return FString::Printf(TEXT("%.0f°"), S.FieldOfView); }, [&S](int32 d) { Step(S.FieldOfView, d, 5.f, 55.f, 100.f); } },
+			{ nullptr, TEXT("Nachziehen"), [&S, Pct] { return Pct(S.CameraSmoothing); }, [&S](int32 d) { Step(S.CameraSmoothing, d, 0.1f, 0.3f, 2.f); } },
+			{ TEXT("Bild"), TEXT("Farbsättigung"), [&S, Pct] { return Pct(S.Saturation); }, [&S](int32 d) { Step(S.Saturation, d, 0.05f, 0.6f, 1.8f); } },
+			{ nullptr, TEXT("Helligkeit"), [&S] { return FString::Printf(TEXT("%+.2f"), S.Brightness); }, [&S](int32 d) { Step(S.Brightness, d, 0.25f, -1.5f, 1.5f); } },
+			{ nullptr, TEXT("Grafikqualität"), [&S] { return FString(QualityNames[S.Quality]); }, [&S](int32 d) { S.Quality = FMath::Clamp(S.Quality + d, 0, 3); S.ApplyQuality(); } },
+			{ nullptr, TEXT("Fluganzeige"), [&S, OnOff] { return OnOff(S.bShowHud); }, [&S](int32) { S.bShowHud = !S.bShowHud; } },
+			{ nullptr, TEXT("Strömungslinien"), [&S, OnOff] { return OnOff(S.bWingTrails); }, [&S](int32) { S.bWingTrails = !S.bWingTrails; } },
+			{ nullptr, TEXT("Pflanzen"), [&S, OnOff] { return OnOff(S.bVegetation); }, [&S](int32) { S.bVegetation = !S.bVegetation; } },
+			{ TEXT("Welt"), TEXT("Tageslänge"), [&S] { return S.DayLengthMinutes <= 0.f ? FString(TEXT("Zeit steht")) : FString::Printf(TEXT("%.0f min"), S.DayLengthMinutes); },
+				[&S](int32 d)
+				{
+					int32 i = 0;
+					while (i < 4 && DayLengths[i] < S.DayLengthMinutes - 0.5f) ++i;
+					S.DayLengthMinutes = DayLengths[FMath::Clamp(i + d, 0, 4)];
+				} },
+			{ nullptr, TEXT("Wetterwechsel"), [&S, OnOff] { return OnOff(S.bAutoWeather); }, [&S](int32) { S.bAutoWeather = !S.bAutoWeather; } },
+		};
+	}
+}
+
+void AFarwingHUD::SetMenuOpen(bool bOpen, bool bPause)
+{
+	if (bMenuOpen == bOpen) return;
+	bMenuOpen = bOpen;
+	if (bPause || !bOpen) UGameplayStatics::SetGamePaused(this, bOpen && bPause);
+	if (!bOpen) FFarwingSettings::Get().Save();
+}
+
+void AFarwingHUD::HandleMenuInput()
+{
+	APlayerController* PC = PlayerOwner;
+	if (!PC) return;
+	if (PC->WasInputKeyJustPressed(EKeys::M)) SetMenuOpen(!bMenuOpen);
+	if (!bMenuOpen) return;
+	const int32 Num = MenuItems().Num();
+	auto Pressed = [PC](const FKey& A, const FKey& B) { return PC->WasInputKeyJustPressed(A) || PC->WasInputKeyJustPressed(B); };
+	if (Pressed(EKeys::Up, EKeys::W) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up)) MenuIndex = (MenuIndex + Num - 1) % Num;
+	if (Pressed(EKeys::Down, EKeys::S) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down)) MenuIndex = (MenuIndex + 1) % Num;
+	int32 Dir = 0;
+	if (Pressed(EKeys::Left, EKeys::A) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)) Dir = -1;
+	if (Pressed(EKeys::Right, EKeys::D) || Pressed(EKeys::Enter, EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)) Dir = 1;
+	if (Dir != 0) MenuItems()[MenuIndex].Change(Dir);
+	if (PC->WasInputKeyJustPressed(EKeys::BackSpace) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) SetMenuOpen(false);
+}
+
+void AFarwingHUD::DrawMenu()
+{
+	const TArray<FMenuItem> Items = MenuItems();
+	int32 Sections = 0;
+	for (const FMenuItem& I : Items) Sections += I.Section ? 1 : 0;
+	const float W = 620.f * U, RowH = 34.f * U, SecH = 40.f * U;
+	const float H = 100.f * U + Items.Num() * RowH + Sections * SecH + 50.f * U;
+	const float X = (Canvas->ClipX - W) * 0.5f, Y = (Canvas->ClipY - H) * 0.5f;
+	Box(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.f, 0.f, 0.f, 0.25f));
+	Box(X, Y, W, H, FLinearColor(0.02f, 0.015f, 0.01f, 0.72f));
+	Text(TEXT("EINSTELLUNGEN"), X + W * 0.5f, Y + 22.f * U, 26.f, Ink, 0.5f, true);
+
+	float Ry = Y + 70.f * U;
+	for (int32 i = 0; i < Items.Num(); ++i)
+	{
+		const FMenuItem& I = Items[i];
+		if (I.Section)
+		{
+			Ry += 10.f * U;
+			Text(FString(I.Section).ToUpper(), X + 36.f * U, Ry + 6.f * U, 13.f, ThermalBlue, 0.f, true);
+			Ry += SecH - 10.f * U;
+		}
+		const bool bSel = i == MenuIndex;
+		if (bSel) Box(X + 20.f * U, Ry - 2.f * U, W - 40.f * U, RowH, FLinearColor(1.f, 0.9f, 0.7f, 0.14f));
+		Text(I.Label, X + 48.f * U, Ry + 4.f * U, 17.f, bSel ? Ink : Dim);
+		const FString V = bSel ? FString::Printf(TEXT("◀  %s  ▶"), *I.Value()) : I.Value();
+		Text(V, X + W - 48.f * U, Ry + 4.f * U, 17.f, bSel ? Ink : Dim, 1.f, bSel);
+		Ry += RowH;
+	}
+	Text(TEXT("↑ ↓ auswählen     ← → ändern     M schließen"), X + W * 0.5f, Y + H - 40.f * U, 14.f, Dim, 0.5f);
 }

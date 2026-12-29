@@ -19,17 +19,18 @@ void AFarwingSoarers::BeginPlay()
 	Super::BeginPlay();
 	using namespace FarwingBirdModel;
 
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	const FPalette Pal = FPalette::Buzzard();
+	UMaterialInterface* VertexMat = LoadVertexMaterial();
+	if (!VertexMat)
 	{
-		const FLinearColor Colors[SlotCount] = {   // Bussard/Milan: braun, heller Bauch
-			FLinearColor(0.07f, 0.04f, 0.022f), FLinearColor(0.32f, 0.22f, 0.13f),
-			FLinearColor(0.035f, 0.022f, 0.014f), FLinearColor(0.55f, 0.45f, 0.12f),
-		};
-		for (const FLinearColor& C : Colors)
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
 		{
-			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-			M->SetVectorParameterValue(TEXT("Color"), C);
-			Mats.Add(M);
+			for (int32 i = 0; i < SlotCount; ++i)
+			{
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+				M->SetVectorParameterValue(TEXT("Color"), Pal.Slot(static_cast<ESlot>(i)));
+				Mats.Add(M);
+			}
 		}
 	}
 
@@ -41,9 +42,13 @@ void AFarwingSoarers::BeginPlay()
 		C->RegisterComponent();
 		return C;
 	};
-	auto Paint = [this](UProceduralMeshComponent* C, const ESlot* Slots, int32 Num)
+	auto Paint = [this, VertexMat](UProceduralMeshComponent* C, const ESlot* Slots, int32 Num)
 	{
-		for (int32 i = 0; i < Num && Mats.Num() == SlotCount; ++i) C->SetMaterial(i, Mats[Slots[i]]);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			if (VertexMat) C->SetMaterial(i, VertexMat);
+			else if (Mats.Num() == SlotCount) C->SetMaterial(i, Mats[Slots[i]]);
+		}
 	};
 
 	for (int32 i = 0; i < Count; ++i)
@@ -56,11 +61,11 @@ void AFarwingSoarers::BeginPlay()
 		S.Root->SetVisibility(false, true);
 
 		UProceduralMeshComponent* Body = MakeProc(S.Root);
-		BuildBody(Body); Paint(Body, BodySlots, UE_ARRAY_COUNT(BodySlots));
+		BuildBody(Body, Pal); Paint(Body, BodySlots, UE_ARRAY_COUNT(BodySlots));
 		UProceduralMeshComponent* Tail = MakeProc(S.Root);
 		Tail->SetRelativeLocation(FVector(-19, 0, 0.8));
 		Tail->SetRelativeScale3D(FVector(1.f, 1.3f, 1.f));   // beim Kreisen gefächert
-		BuildTail(Tail); Paint(Tail, TailSlots, UE_ARRAY_COUNT(TailSlots));
+		BuildTail(Tail, Pal); Paint(Tail, TailSlots, UE_ARRAY_COUNT(TailSlots));
 
 		S.ShoulderL = NewObject<USceneComponent>(this);
 		S.ShoulderL->SetupAttachment(S.Root); S.ShoulderL->RegisterComponent();
@@ -69,9 +74,9 @@ void AFarwingSoarers::BeginPlay()
 		S.ShoulderR->SetupAttachment(S.Root); S.ShoulderR->RegisterComponent();
 		S.ShoulderR->SetRelativeLocation(FVector(3, 3, 3));
 		UProceduralMeshComponent* WL = MakeProc(S.ShoulderL);
-		BuildWing(WL, -1.f); Paint(WL, WingSlots, UE_ARRAY_COUNT(WingSlots));
+		BuildWing(WL, -1.f, Pal); Paint(WL, WingSlots, UE_ARRAY_COUNT(WingSlots));
 		UProceduralMeshComponent* WR = MakeProc(S.ShoulderR);
-		BuildWing(WR, 1.f); Paint(WR, WingSlots, UE_ARRAY_COUNT(WingSlots));
+		BuildWing(WR, 1.f, Pal); Paint(WR, WingSlots, UE_ARRAY_COUNT(WingSlots));
 
 		S.Retarget = FMath::FRandRange(0.f, 2.f);   // nicht alle im selben Bild suchen
 		Birds.Add(S);

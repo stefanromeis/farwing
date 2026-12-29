@@ -48,11 +48,19 @@ Die Wüste entsteht aus derselben Mathematik wie im Browser-Prototyp, in zwei Sc
 
    Legt die Map `/Game/Maps/Desert` an: Landscape mit Material (Sand mit Windrippeln, geschichteter Tafelberg-Fels, Gebirgsgranit, feuchtes Ufer), Sonne, Himmel (Sky Atmosphere), Skylight, Dunst (Height Fog), Volumenwolken, Post-Process-Volume und den Startpunkt des Falken. Kann beliebig oft laufen und ersetzt dabei die Map.
 
+**Dünenwelt (zweite Map):** nur Dünen, vereinzelt kleine Seen, kein Gebirge, keine Tafelberge, keine Pflanzen.
+
+```bash
+tracker/.venv/bin/python tools/terrain/generate_heightmap.py --dunes
+```
+
+Dann im Editor `unreal/Farwing/Scripts/build_dunes.py` ausführen → Map `/Game/Maps/Dunes`. Die Map `Desert` bleibt dabei unberührt. Öffnen über den Content Browser (Maps → Dunes), dann Play.
+
 **Seen und Flüsse:** Der Generator schreibt zusätzlich `SourceArt/Terrain/water.r16` (Wasserspiegel auf einem 8-m-Raster). Im Spiel baut `AFarwingWater` daraus die Wasserflächen auf; das Material `M_Water` legt das Build-Skript an. Über Wasser misst der Falke seine Höhe zur Wasserfläche.
 
 ## Im Spiel
 
-Play drücken (oder die Map `Desert` als Standalone starten). Der Falke startet 150 m über dem Startpunkt.
+Play drücken (Unreal öffnet beim Start die Map `Dunes`; die Wüste mit Bergen liegt unter Maps → Desert). Der Falke startet 150 m über dem Startpunkt.
 
 | Taste | Wirkung |
 |---|---|
@@ -72,7 +80,7 @@ Play drücken (oder die Map `Desert` als Standalone starten). Der Falke startet 
 
 **Greifvögel:** Einige Bussarde kreisen in der Thermik im Umkreis von knapp 2 km. Wo sie sich hochschrauben, steht ein Bart (`AFarwingSoarers`).
 
-**Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Das Spiel beginnt um 8:30 Uhr mit Blick nach Süden. Ein Spieltag dauert 96 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
+**Tageszeit und Wetter** steuert `AFarwingEnvironment`. Der Spielmodus legt es automatisch an und nutzt Sonne, Nebel, Wolken und Post-Process der Map. Das Spiel beginnt um 17:42 Uhr, kurz vor Sonnenuntergang, mit Blick in die Sonne (auch nach R – Neustart). Ein Spieltag dauert 96 echte Minuten, das Wetter wechselt etwa alle 12 Minuten.
 
 ### Automatische Screenshots (ohne Mitspielen)
 

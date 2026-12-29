@@ -16,6 +16,8 @@ import unreal
 
 MAP_PATH = "/Game/Maps/Desert"
 LAND_DIR = "/Game/Farwing/Landscape"
+BIRD_DIR = "/Game/Farwing/Birds"
+VEG_DIR = "/Game/Farwing/Vegetation"
 MAT_NAME = "M_DesertLandscape"
 LAYERS = {  # Malschicht: Maskendatei aus SourceArt/Terrain
     "Sand": ("layer_sand.png",),
@@ -145,7 +147,7 @@ def build_material(tex):
     sand_mix = E(unreal.MaterialExpressionNoise, -2000, -900, scale=0.0001, levels=3, output_min=0.0, output_max=1.0, quality=1)
     grain = sample("T_SandGrain", uv(120.0, -2500, -700), -2300, -700)
     grain_k = add(mul(_r(grain, link, E), const=0.34, x=-2050, y=-700), const=0.83, x=-1900, y=-700)
-    sand_c = mul(lerp(color((0.58, 0.33, 0.130)), color((0.64, 0.38, 0.155)), sand_mix, -1800, -900), grain_k, x=-1600, y=-850)
+    sand_c = mul(lerp(color((0.60, 0.32, 0.115)), color((0.66, 0.37, 0.140)), sand_mix, -1800, -900), grain_k, x=-1600, y=-850)
     rip1 = sample("T_SandRipple_N", uv(400.0, -2500, -500), -2300, -500)
     rip2 = sample("T_SandRipple_N", uv(1700.0, -2500, -350), -2300, -350)
     ripples = lerp(rip1, rip2, 0.4, -2000, -450)
@@ -168,30 +170,44 @@ def build_material(tex):
     rock_band = lerp(color((0.30, 0.14, 0.065)), strata, 0.7, -1750, 550)
     rock_c = mul(lerp(color((0.46, 0.27, 0.14)), rock_band, wall, -1700, 650), rock_grain_k, x=-1600, y=600)
 
-    # --- Gebirgsgranit: ohne Bänder, aber mit Abwechslung, die man auch aus 200 m Höhe sieht:
-    # großräumige Gesteinszonen (rotbraun / graubraun / ocker), mittelgroße dunkle Flecken
-    # (Wüstenlack, Geröllfelder) und hellerer Schutt mit Sand auf flachen Absätzen
-    gran_fine = sample("T_Granite", uv(170.0, -2500, 1150), -2300, 1150)
-    # nur die feine Körnung: die 10-m-Kachel zeichnet von oben ein Netz aus Adern
-    gran_raw = saturate(mul(_r(gran_fine, link, E), const=1.4, x=-1950, y=1050), -1850, 1050)
-    gran_k = add(mul(gran_raw, const=0.35, x=-1800, y=1000), const=0.35, x=-1750, y=1000)   # Kleinmuster nur schwach, sonst Leopardenfell
+    # --- Gebirgsfels: Farbe folgt der Geländeform statt gleichmäßigem Rauschen.
+    # Großräumige Gesteinszonen, dunkle Wüstenlack-Streifen die an steilen Wänden hangabwärts laufen,
+    # schwache Schichtbänder an Wänden, Schutt und Sand auf flachen Absätzen. Kachel-Texturen werden in zwei
+    # krummen Maßstäben gemischt, damit keine Wiederholung sichtbar wird.
+    gran_a = sample("T_Granite", uv(170.0, -2500, 1150), -2300, 1150)
+    gran_b = sample("T_Granite", uv(433.0, -2500, 1050), -2300, 1050)
+    gran_raw = mul(_r(gran_a, link, E), _r(gran_b, link, E), x=-2000, y=1100)
+    gran_k = add(mul(saturate(mul(gran_raw, const=2.2, x=-1950, y=1050), -1880, 1050), const=0.22, x=-1800, y=1000), const=0.86, x=-1750, y=1000)
     zone_a = E(unreal.MaterialExpressionNoise, -2300, 1250, scale=0.00006, levels=3, output_min=-0.3, output_max=1.3, quality=1, turbulence=False)
     zone_b = E(unreal.MaterialExpressionNoise, -2300, 1350, scale=0.000022, levels=2, output_min=-0.4, output_max=1.2, quality=1, turbulence=False)
     za, zb = saturate(zone_a, -2150, 1250), saturate(zone_b, -2150, 1350)
-    m_dark = lerp(lerp(color((0.13, 0.062, 0.038)), color((0.10, 0.078, 0.058)), za, -1950, 1200),
-                  color((0.17, 0.105, 0.05)), zb, -1800, 1200)
-    m_light = lerp(lerp(color((0.42, 0.21, 0.115)), color((0.34, 0.27, 0.20)), za, -1950, 1300),
-                   color((0.50, 0.33, 0.17)), zb, -1800, 1300)
-    m_base = lerp(m_dark, m_light, gran_k, -1700, 1250)
-    patch = E(unreal.MaterialExpressionNoise, -1900, 1450, scale=0.0006, levels=4, output_min=0.62, output_max=1.18, quality=1, turbulence=False)
-    m_patchy = mul(m_base, patch, x=-1600, y=1300)
+    m_tone = lerp(lerp(color((0.33, 0.165, 0.085)), color((0.27, 0.21, 0.15)), za, -1950, 1300),
+                  color((0.40, 0.26, 0.13)), zb, -1800, 1300)
     nz_m = mask(E(unreal.MaterialExpressionVertexNormalWS, -2300, 1550), b=True, x=-2150, y=1550)
-    scree_n = E(unreal.MaterialExpressionNoise, -2150, 1650, scale=0.00025, levels=3, output_min=-0.12, output_max=0.12, quality=1, turbulence=False)
-    ledge = saturate(mul(add(add(nz_m, scree_n, x=-2000, y=1600), const=-0.90, x=-1900, y=1600), const=5.0, x=-1800, y=1600), -1700, 1600)
-    scree_c = lerp(m_light, sand_c, 0.55, -1650, 1500)
-    mountain_c = lerp(m_patchy, scree_c, ledge, -1500, 1300)
+    m_wall = saturate(add(mul(nz_m, const=-3.0, x=-2000, y=1500), const=2.7, x=-1900, y=1500), -1800, 1500)   # ab ≈ 25° bis ≈ 55°
+    # Wüstenlack: 3D-Rauschen, senkrecht stark gestreckt -> Streifen hangabwärts
+    stretch = E(unreal.MaterialExpressionAppendVector, -2150, 1750)
+    link(xy, stretch, "A")
+    link(mul(z, const=0.06, x=-2300, y=1800), stretch, "B")
+    streak = E(unreal.MaterialExpressionNoise, -2000, 1750, scale=0.0012, levels=3, output_min=-0.6, output_max=1.4, quality=1, turbulence=False)
+    link(stretch, streak, "Position")
+    varnish_zone = E(unreal.MaterialExpressionNoise, -2000, 1850, scale=0.00012, levels=2, output_min=-0.2, output_max=1.3, quality=1, turbulence=False)
+    varnish = mul(mul(saturate(streak, -1850, 1750), saturate(varnish_zone, -1850, 1850), x=-1750, y=1800), m_wall, x=-1650, y=1800)
+    m_varn = lerp(m_tone, color((0.085, 0.055, 0.04)), mul(varnish, const=0.75, x=-1550, y=1800), -1450, 1700)
+    # schwache Schichtbänder nur an Wänden
+    band_k = add(mul(mask(strata, g=True, x=-1850, y=600), const=1.4, x=-1750, y=600), const=0.75, x=-1650, y=600)   # nur Helligkeit, keine Farbe
+    m_strata = lerp(m_varn, mul(m_varn, band_k, x=-1550, y=650), mul(m_wall, const=0.35, x=-1550, y=1600), -1400, 1600)
+    m_base = mul(m_strata, gran_k, x=-1350, y=1300)
+    # Schutt und Sand auf flachen Absätzen, mit unregelmäßigem Rand
+    scree_n = E(unreal.MaterialExpressionNoise, -2150, 1650, scale=0.0004, levels=4, output_min=-0.10, output_max=0.10, quality=1, turbulence=False)
+    ledge = saturate(mul(add(add(nz_m, scree_n, x=-2000, y=1600), const=-0.86, x=-1900, y=1600), const=7.0, x=-1800, y=1600), -1700, 1600)
+    scree_c = lerp(mul(m_tone, const=1.25, x=-1700, y=1450), sand_c, 0.7, -1650, 1500)
+    mountain_c = lerp(m_base, scree_c, ledge, -1250, 1300)
 
-    wet_c = mul(color((0.17, 0.10, 0.050)), grain_k, x=-1600, y=1300)
+    # Ufer: feuchter, dunkler Sand mit grünen Grasflecken
+    shore_veg = E(unreal.MaterialExpressionNoise, -2000, 1350, scale=0.0015, levels=3, output_min=-0.4, output_max=1.2, quality=1, turbulence=False)
+    wet_base = lerp(color((0.17, 0.10, 0.050)), color((0.055, 0.085, 0.022)), mul(saturate(shore_veg, -1850, 1350), const=0.8, x=-1750, y=1350), -1650, 1300)
+    wet_c = mul(wet_base, grain_k, x=-1550, y=1300)
 
     # --- Schichten mischen
     layer_cols = {"Sand": (sand_c, 0.93), "Rock": (rock_c, 0.82), "Mountain": (mountain_c, 0.78), "Wet": (wet_c, 0.5)}
@@ -227,8 +243,8 @@ def build_material(tex):
     flat = color((0.0, 0.0, 1.0), -800, 1900)
     sand_a = mul(weights["Sand"], add(mul(steep, const=-1.0, x=-1000, y=2000), const=1.0, x=-850, y=2000), x=-700, y=2000)
     rock_n_fine = sample("T_Rock_N", uv(600.0, -2500, 1900), -2300, 1900)
-    rock_n_big = sample("T_Rock_N", uv(4500.0, -2500, 1800), -2300, 1800)   # Struktur, die man auch von weit oben sieht
-    rock_n = lerp(rock_n_fine, rock_n_big, 0.2, -2100, 1850)
+    rock_n_mid = sample("T_Rock_N", uv(1370.0, -2500, 1800), -2300, 1800)   # krummer zweiter Maßstab gegen sichtbare Kachelung
+    rock_n = lerp(rock_n_fine, rock_n_mid, 0.45, -2100, 1850)
     rock_a = saturate(mul(add(add(weights["Rock"], weights["Mountain"], x=-1000, y=2150), steep, x=-850, y=2150), nz, x=-700, y=2150), -550, 2150)
     n1 = lerp(flat, ripples, sand_a, -500, 1950)
     normal = lerp(n1, rock_n, rock_a, -350, 2050)
@@ -285,6 +301,81 @@ def _r(texsample, link, E):
     m = E(unreal.MaterialExpressionComponentMask, 0, 0, r=True, g=False, b=False, a=False)
     link(texsample, m, "", "RGB")
     return m
+
+
+def build_actor_materials():
+    """Materialien für die Laufzeit-Meshes: Vogel (Gefieder in Vertexfarben), Strömungslinien und Pflanzen.
+    Vertexfarben kommen als sRGB an und werden mit Potenz 2,2 entzerrt."""
+    MP = unreal.MaterialProperty
+
+    def new_mat(name, folder):
+        assets.make_directory(folder)
+        mat = fresh_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+        E = lambda cls, x, y, **p: _expr(mat, cls, x, y, p)
+        link = lambda a, b, pin="", out="": mel.connect_material_expressions(a, out, b, pin)
+        return mat, E, link
+
+    def vertex_rgb(E, link):
+        vc = E(unreal.MaterialExpressionVertexColor, -900, 0)
+        rgb = E(unreal.MaterialExpressionComponentMask, -700, 0, r=True, g=True, b=True, a=False)
+        link(vc, rgb)
+        lin = E(unreal.MaterialExpressionPower, -500, 0, const_exponent=2.2)
+        link(rgb, lin, "Base")
+        return vc, lin
+
+    def finish(mat, name, folder):
+        mel.recompile_material(mat)
+        assets.save_loaded_asset(mat)
+        log(f"Material {folder}/{name} angelegt")
+
+    # Vogel
+    mat, E, link = new_mat("M_BirdVertex", BIRD_DIR)
+    _, lin = vertex_rgb(E, link)
+    mel.connect_material_property(lin, "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, 150, r=0.7), "", MP.MP_ROUGHNESS)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, 250, r=0.3), "", MP.MP_SPECULAR)
+    finish(mat, "M_BirdVertex", BIRD_DIR)
+
+    # Strömungslinien: unbeleuchtet, durchscheinend, Deckkraft aus dem Vertex-Alpha
+    mat, E, link = new_mat("M_WingTrail", BIRD_DIR)
+    set_props(mat, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True)
+    vc = E(unreal.MaterialExpressionVertexColor, -700, 0)
+    alpha = E(unreal.MaterialExpressionMultiply, -450, 100, const_b=0.45)
+    link(vc, alpha, "A", "A")
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant3Vector, -300, -100, constant=unreal.LinearColor(2.4, 2.45, 2.6, 1)), "", MP.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(alpha, "", MP.MP_OPACITY)
+    finish(mat, "M_WingTrail", BIRD_DIR)
+
+    # Pflanzen: beidseitig, Wind wiegt Kronen und Halme (Stärke im Vertex-Alpha)
+    mat, E, link = new_mat("M_Vegetation", VEG_DIR)
+    set_props(mat, two_sided=True, used_with_instanced_static_meshes=True)
+    vc, lin = vertex_rgb(E, link)
+    mel.connect_material_property(lin, "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, 150, r=0.85), "", MP.MP_ROUGHNESS)
+    mel.connect_material_property(E(unreal.MaterialExpressionConstant, -300, 250, r=0.25), "", MP.MP_SPECULAR)
+    t = E(unreal.MaterialExpressionTime, -1300, 400)
+    t_scaled = E(unreal.MaterialExpressionMultiply, -1150, 400, const_b=0.35)
+    link(t, t_scaled, "A")
+    wpos = E(unreal.MaterialExpressionWorldPosition, -1300, 550)
+    wx = E(unreal.MaterialExpressionComponentMask, -1150, 550, r=True, g=False, b=False, a=False)
+    link(wpos, wx)
+    wy = E(unreal.MaterialExpressionComponentMask, -1150, 650, r=False, g=True, b=False, a=False)
+    link(wpos, wy)
+    wsum = E(unreal.MaterialExpressionAdd, -1000, 600)
+    link(wx, wsum, "A"); link(wy, wsum, "B")
+    wphase = E(unreal.MaterialExpressionMultiply, -880, 600, const_b=0.00025)
+    link(wsum, wphase, "A")
+    phase = E(unreal.MaterialExpressionAdd, -750, 450)
+    link(t_scaled, phase, "A"); link(wphase, phase, "B")
+    sine = E(unreal.MaterialExpressionSine, -620, 450)
+    link(phase, sine)
+    sway = E(unreal.MaterialExpressionMultiply, -480, 450)
+    link(sine, sway, "A"); link(vc, sway, "B", "A")
+    offset = E(unreal.MaterialExpressionMultiply, -330, 450)
+    link(sway, offset, "A")
+    link(E(unreal.MaterialExpressionConstant3Vector, -480, 600, constant=unreal.LinearColor(14, 8, 0, 1)), offset, "B")
+    mel.connect_material_property(offset, "", MP.MP_WORLD_POSITION_OFFSET)
+    finish(mat, "M_Vegetation", VEG_DIR)
 
 
 def _expr(mat, cls, x, y, props):
@@ -399,6 +490,7 @@ def main():
     tex = import_textures(os.path.join(os.path.dirname(terrain_dir), "Textures"))
     mat = build_material(tex)
     build_water_material(tex)
+    build_actor_materials()
     build_level(mat, terrain_dir, meta)
     build_atmosphere(meta)
 
@@ -408,4 +500,5 @@ def main():
     log(f"Fertig: {MAP_PATH} gespeichert")
 
 
-main()
+if not globals().get("FARWING_NO_MAIN"):   # build_dunes.py lädt die Funktionen ohne zu bauen
+    main()

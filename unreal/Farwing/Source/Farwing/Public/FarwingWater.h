@@ -25,6 +25,15 @@ public:
 	/** Wasserspiegel (Welt-Z in cm) an einer Stelle; false, wenn dort kein Wasser ist */
 	bool GetWaterZ(const FVector& WorldCm, float& OutZ) const;
 
+	/** Für jeden Rasterpunkt mit Wasserspiegel (Seen und ein schmaler Uferstreifen): Welt-XY und Spiegel-Z in cm */
+	void ForEachWaterPoint(TFunctionRef<void(const FVector& WorldXY, float LevelZ)> Fn) const;
+
+	/** Rasterabstand in cm */
+	float GetCellSizeCm() const { return static_cast<float>(GridToWorld.GetScale3D().X); }
+
+	/** Weltbereich des Rasters (deckt das Landscape ab); leer, wenn keine Daten geladen sind */
+	FBox GetWorldBounds() const;
+
 	/** Datei relativ zum Projektordner */
 	UPROPERTY(EditAnywhere, Category = "Wasser")
 	FString DataFile = TEXT("SourceArt/Terrain/water.r16");

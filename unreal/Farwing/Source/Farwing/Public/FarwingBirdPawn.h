@@ -12,6 +12,7 @@ class UCameraComponent;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UFarwingTrackerReceiver;
 class AFarwingWater;
 
@@ -116,6 +117,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Farwing")
 	void ResetFlight();
+	void FaceSun();
 
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetSpeedMS() const { return Speed; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeightAboveGroundM() const { return AGL; }
@@ -134,6 +136,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Farwing") void SetHelpVisible(bool bVisible) { bShowHelp = bVisible; HelpTimer = -1.f; }
 
 	/** Kamera fest einstellen (Abstand in cm, Blickwinkel um den Vogel in Grad), z. B. für Fotos; ArmLength ≤ 0 hebt es auf */
+	/** Vogel an eine Stelle setzen (HeightM über Grund, Tempo in m/s), z. B. für Testbilder */
+	UFUNCTION(BlueprintCallable, Category = "Farwing") void PlaceBird(FVector WorldCm, float YawDeg, float HeightM, float SpeedMS);
+
 	UFUNCTION(BlueprintCallable, Category = "Farwing") void SetCameraOverride(float ArmLength, float OrbitYawDeg, float OrbitPitchDeg = -10.f)
 	{
 		CamOverrideArm = ArmLength; CamOverrideYaw = OrbitYawDeg; CamOverridePitch = OrbitPitchDeg;
@@ -161,11 +166,18 @@ private:
 	bool TraceGround(const FVector& AtCm, float& OutGroundZCm) const;
 	float GroundZ(const FVector& AtCm) const;
 	void UpdateVisuals(float Dt, float LookInput);
+	void UpdateTrails(float Dt);
 	void DrawHud(const FFarwingFlightInput& In) const;
 
 	void BuildProceduralBird();
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BirdMats;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> TrailMat;
+	UPROPERTY(VisibleAnywhere, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> Trails[2];
+
+	struct FTrailPoint { FVector Pos; FVector Span; float Born; float Strength; };
+	TArray<FTrailPoint> TrailPoints[2];
+	float TrailStrength = 0.f, TrailClock = 0.f, LastTrailSample = -1.f;
 	UPROPERTY(Transient) mutable TObjectPtr<AFarwingWater> Water;
 
 	// Zustand. Winkel in Radiant, Geschwindigkeiten in m/s, Position in cm (Unreal-Einheiten)

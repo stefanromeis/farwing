@@ -61,11 +61,9 @@ public:
 
 	/** Uhrzeit beim Start (Stunden, 0–24) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit", meta = (ClampMin = "0", ClampMax = "24"))
-	float TimeOfDayH = 8.5f;   // Vormittag: tiefe, warme Sonne von Ostsüdost, lange Schatten
+	float TimeOfDayH = 17.7f;   // kurz vor Sonnenuntergang: Sonne knapp 5° über dem Horizont im Westen
 
-	/** Echte Minuten für einen ganzen Tag (48 = eine Spielstunde in zwei Minuten) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit")
-	float DayLengthMinutes = 96.f;
+	// Tageslänge steht in den Spieler-Einstellungen (FFarwingSettings::DayLengthMinutes, Menü M)
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tageszeit")
 	bool bAdvanceTime = true;
@@ -96,6 +94,9 @@ public:
 	void SetWeather(EFarwingWeather NewWeather, bool bInstant = false);
 
 	UFUNCTION(BlueprintPure, Category = "Tageszeit") float GetTimeOfDayH() const { return TimeOfDayH; }
+
+	/** Kompassrichtung der Sonne in Grad (Osten 90, Süden 180, Westen 270) zur Uhrzeit H */
+	static float SunAzimuthAt(float H) { return 90.f + (H - 6.f) * 15.f; }
 	UFUNCTION(BlueprintPure, Category = "Tageszeit") float GetSunElevationDeg() const { return SunElevation; }
 	UFUNCTION(BlueprintPure, Category = "Tageszeit") bool IsTimeLapse() const { return bTimeLapse; }
 	UFUNCTION(BlueprintPure, Category = "Wetter") EFarwingWeather GetWeather() const { return Weather; }

@@ -84,6 +84,28 @@ bool AFarwingWater::GetWaterZ(const FVector& WorldCm, float& OutZ) const
 	return true;
 }
 
+void AFarwingWater::ForEachWaterPoint(TFunctionRef<void(const FVector&, float)> Fn) const
+{
+	const float Z0 = static_cast<float>(GridToWorld.GetLocation().Z);
+	for (int32 Y = 0; Y < N; ++Y)
+	{
+		for (int32 X = 0; X < N; ++X)
+		{
+			const float L = LevelCm(X, Y);
+			if (L > NoWater) Fn(GridToWorld.TransformPosition(FVector(X, Y, 0.0)), L + Z0);
+		}
+	}
+}
+
+FBox AFarwingWater::GetWorldBounds() const
+{
+	if (N == 0) return FBox(ForceInit);
+	FBox B(ForceInit);
+	B += GridToWorld.TransformPosition(FVector::ZeroVector);
+	B += GridToWorld.TransformPosition(FVector(N - 1, N - 1, 0.0));
+	return B;
+}
+
 void AFarwingWater::BuildMesh()
 {
 	UMaterialInterface* Mat = Material.LoadSynchronous();

@@ -13,6 +13,8 @@ nur vektorisiert mit NumPy. Ausgabe (in unreal/Farwing/SourceArt/Terrain/, nicht
   terrain.json       Maße und Import-Werte für Unreal
 
 Aufruf:  tracker/.venv/bin/python tools/terrain/generate_heightmap.py [--size 4033] [--spacing 2]
+Dünen:   … generate_heightmap.py --dunes   → nur Dünenmeer mit wenigen Seen, ohne Gebirge und Tafelberge,
+         Ausgabe nach SourceArt/TerrainDunes/ (für Scripts/build_dunes.py)
 """
 from __future__ import annotations
 
@@ -142,15 +144,17 @@ def water_mask(x, z):
     wx = x + noise(x * 0.0011, z * 0.0011 + 40) * 120
     wz = z + noise(x * 0.0011 + 40, z * 0.0011) * 120
     r = np.abs(noise(wx * 0.00021 + 300, wz * 0.00021 - 120))
-    region = smoothstep(-0.15, 0.15, noise(x * 0.00009 + 9, z * 0.00009 - 4))
+    region = 0.0 if DUNES else smoothstep(-0.15, 0.15, noise(x * 0.00009 + 9, z * 0.00009 - 4))
     river = (1 - smoothstep(0.012, 0.035, r)) * region
     river_bank = (1 - smoothstep(0.012, 0.085, r)) * region
     ln = noise(wx * 0.0009 - 77, wz * 0.0009 + 31) + noise(x * 0.004, z * 0.004 + 3) * 0.06
-    lake = smoothstep(0.6, 0.7, ln)
-    lake_bank = smoothstep(0.5, 0.68, ln)
+    lo = 0.79 if DUNES else 0.6   # Dünen: nur vereinzelte Seen in Senken
+    lake = smoothstep(lo, lo + 0.1, ln)
+    lake_bank = smoothstep(lo - 0.1, lo + 0.08, ln)
     return np.maximum(river, lake), np.maximum(river_bank, lake_bank)
 
 
+DUNES = False   # --dunes: nur Dünen, keine Flüsse, wenige Seen, kein Fels
 PROTOTYPE_EXACT = False   # True: exakt wie world.js (zum Vergleich mit dem Prototyp)
 
 
@@ -232,7 +236,7 @@ def height(x, z, mtn_pre=None):
     h = low.copy()
     wet, bank = water_mask(x, z)
     dry = 1 - bank * 0.92
-    if PROTOTYPE_EXACT:
+    if PROTOTYPE_EXACT or DUNES:
         mtn, mregion = 0.0, 0.0
     else:
         mtn, mregion = mountains(x, z, bank) if mtn_pre is None else mtn_pre
@@ -247,10 +251,15 @@ def height(x, z, mtn_pre=None):
     if not PROTOTYPE_EXACT:
         # Riesendünen (Draa): lange Rücken, auf denen die kleinen Dünen sitzen; nur in „Dünenmeeren“
         sea = smoothstep(-0.25, 0.45, noise(x * 0.00028 + 3.1, z * 0.00028 - 6.6))
+        if DUNES:   # überall Dünenmeer, Riesendünen nur unterschiedlich hoch
+            sea = 0.45 + 0.55 * sea
         h += dune((u + warp * 2.5) / 1350) * 62 * sea * dry
         h += mtn
     h = np.where(wet > 0, lerp(h, low - 7, smoothstep(0, 1, wet)), h)
 
+    if DUNES:
+        z0 = np.zeros_like(h)
+        return h, wet, bank, z0, low - 4, z0
     m = fbm(x * 0.00032 + 71.3, z * 0.00032 - 23.1, 3)
     mesa = smoothstep(0.36, 0.44, m) * (1 - bank)
     if PROTOTYPE_EXACT:
@@ -296,7 +305,10 @@ def find_origin(extent: float) -> tuple[float, float]:
             rock = float(np.mean(np.maximum(mesa, mount) > 0.3))
             span = float(np.percentile(h, 98) - np.percentile(h, 2))
             # etwas Wasser (≈4 %), Fels (≈15 %), viel Höhenunterschied
-            score = -abs(water - 0.04) * 8 - abs(rock - 0.15) * 4 + min(span, 300) / 300
+            if DUNES:   # wenig Wasser (≈1 %), hohe Dünen
+                score = -abs(water - 0.006) * 30 + min(span, 200) / 200
+            else:
+                score = -abs(water - 0.04) * 8 - abs(rock - 0.15) * 4 + min(span, 300) / 300
             if score > best_score:
                 best, best_score = (float(ox), float(oz)), score
     return best
@@ -329,7 +341,12 @@ def main() -> None:
     ap.add_argument("--size", type=int, default=4033, help="Punkte pro Seite (Unreal-Größe, z. B. 2017, 4033, 8129)")
     ap.add_argument("--spacing", type=float, default=2.0, help="Meter zwischen zwei Punkten")
     ap.add_argument("--origin", type=float, nargs=2, help="Weltausschnitt (x z) im Prototyp, sonst automatisch")
+    ap.add_argument("--dunes", action="store_true", help="nur Dünen mit wenigen Seen, Ausgabe nach SourceArt/TerrainDunes")
     args = ap.parse_args()
+    global DUNES, OUT
+    if args.dunes:
+        DUNES = True
+        OUT = OUT.parent / "TerrainDunes"
 
     n, sp = args.size, args.spacing
     extent = (n - 1) * sp
@@ -345,7 +362,10 @@ def main() -> None:
     xs = ox + np.arange(n) * sp
     t0 = time.time()
     chunk = 128
-    MTN, REG = eroded_mountains(ox, oz, n, sp)
+    if DUNES:
+        MTN = REG = np.zeros((n, n), np.float32)
+    else:
+        MTN, REG = eroded_mountains(ox, oz, n, sp)
     for r0 in range(0, n, chunk):
         r1 = min(n, r0 + chunk)
         X, Z = np.meshgrid(xs, oz + np.arange(r0, r1) * sp)

@@ -33,10 +33,15 @@ tracker/settings.json
 
 # Erzeugte Geländedaten (tools/terrain/generate_heightmap.py)
 unreal/Farwing/SourceArt/Terrain/
+unreal/Farwing/SourceArt/TerrainDunes/
 
 # Von Scripts/build_desert.py erzeugt – wird bei Bedarf neu gebaut (ca. 150 MB)
 unreal/Farwing/Content/Maps/Desert.umap
 unreal/Farwing/Content/Maps/Desert_BuiltData.uasset
+unreal/Farwing/Content/Maps/Dunes.umap
+unreal/Farwing/Content/Maps/Dunes_BuiltData.uasset
+unreal/Farwing/Content/Farwing/Birds/
+unreal/Farwing/Content/Farwing/Vegetation/
 unreal/Farwing/Content/Farwing/Landscape/
 unreal/Farwing/SourceArt/Textures/
 unreal/Farwing/Content/Maps/_BuildTemp.umap
