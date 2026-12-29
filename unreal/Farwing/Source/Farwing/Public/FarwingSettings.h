@@ -25,6 +25,10 @@ struct FARWING_API FFarwingSettings
 	float Brightness = 0.f;         // Belichtung in Blendenstufen, −1 … +1
 	int32 Quality = 3;              // 0 Niedrig … 3 Episch
 
+	// Ton
+	float Volume = 0.8f;            // 0 … 1
+	bool bVario = true;             // Piepen im Aufwind
+
 	// Welt
 	float DayLengthMinutes = 96.f;  // 0 = Zeit steht
 	bool bAutoWeather = true;

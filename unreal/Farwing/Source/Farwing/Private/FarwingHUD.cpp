@@ -186,7 +186,7 @@ void AFarwingHUD::DrawHelp()
 		TEXT("Q E – umschauen     R – Neustart     Tab – Steuerung"),
 		TEXT("[ ] – Uhrzeit     T – Zeitraffer     G – Wetter"),
 		TEXT("Thermik (blauer Pfeil) – darin kreisen, um Höhe zu gewinnen"),
-		TEXT("M – Einstellungen     H – Hilfe ein/aus"),
+		TEXT("F – Falkenruf     M – Einstellungen     H – Hilfe ein/aus"),
 	};
 	const float W = 560.f * U, LineH = 30.f * U;
 	const float H = (UE_ARRAY_COUNT(Lines) + 1) * LineH + 20.f * U;
@@ -236,6 +236,8 @@ namespace
 			{ nullptr, TEXT("Fluganzeige"), [&S, OnOff] { return OnOff(S.bShowHud); }, [&S](int32) { S.bShowHud = !S.bShowHud; } },
 			{ nullptr, TEXT("Strömungslinien"), [&S, OnOff] { return OnOff(S.bWingTrails); }, [&S](int32) { S.bWingTrails = !S.bWingTrails; } },
 			{ nullptr, TEXT("Pflanzen"), [&S, OnOff] { return OnOff(S.bVegetation); }, [&S](int32) { S.bVegetation = !S.bVegetation; } },
+			{ TEXT("Ton"), TEXT("Lautstärke"), [&S, Pct] { return Pct(S.Volume); }, [&S](int32 d) { Step(S.Volume, d, 0.1f, 0.f, 1.f); } },
+			{ nullptr, TEXT("Vario-Piepen"), [&S, OnOff] { return OnOff(S.bVario); }, [&S](int32) { S.bVario = !S.bVario; } },
 			{ TEXT("Welt"), TEXT("Tageslänge"), [&S] { return S.DayLengthMinutes <= 0.f ? FString(TEXT("Zeit steht")) : FString::Printf(TEXT("%.0f min"), S.DayLengthMinutes); },
 				[&S](int32 d)
 				{

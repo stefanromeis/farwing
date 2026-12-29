@@ -9,7 +9,7 @@
 - Prozeduraler Wanderfalke als Übergang ✔
 
 ## Als Nächstes
-- Echtes Falkenmodell mit Skelett und Federn (Fab, Repo vorher privat) und Flugsound
+- Echtes Falkenmodell mit Skelett und Federn (Fab, Repo vorher privat); echter Falkenruf als Aufnahme (prozeduraler Flugsound ist da)
 - Nester, Schwärme und Landeplätze aus dem Prototyp übernehmen
 - Erste Aufgaben (Landmarken, Thermik-Strecke) und Fotomodus (Kamera-Übersteuerung gibt es schon)
 - Wasser mit Uferschaum und Durchsicht, Staubteufel als Thermik-Hinweis

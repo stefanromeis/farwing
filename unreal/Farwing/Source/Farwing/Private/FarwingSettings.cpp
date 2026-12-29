@@ -40,6 +40,8 @@ void FFarwingSettings::Save() const
 	F(TEXT("Quality"), static_cast<float>(Quality));
 	F(TEXT("DayLengthMinutes"), DayLengthMinutes);
 	F(TEXT("AutoWeather"), bAutoWeather ? 1.f : 0.f);
+	F(TEXT("Volume"), Volume);
+	F(TEXT("Vario"), bVario ? 1.f : 0.f);
 	FFileHelper::SaveStringArrayToFile(Lines, *SettingsFile());
 }
 
@@ -63,6 +65,8 @@ void FFarwingSettings::Load()
 	B(TEXT("ShowHud"), bShowHud);
 	B(TEXT("WingTrails"), bWingTrails);
 	B(TEXT("Vegetation"), bVegetation);
+	F(TEXT("Volume"), Volume);
+	B(TEXT("Vario"), bVario);
 	F(TEXT("Saturation"), Saturation);
 	F(TEXT("Brightness"), Brightness);
 	float Q = static_cast<float>(Quality);

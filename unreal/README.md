@@ -74,9 +74,13 @@ Play drücken (Unreal öffnet beim Start die Map `Dunes`; die Wüste mit Bergen 
 | [ ] | Uhrzeit eine Stunde zurück / vor |
 | T | Zeitraffer |
 | G | nächstes Wetter (klar, Dunst, bewölkt, Sandsturm) |
+| F | Falkenruf |
+| M | Einstellungen (Steuerung, Kamera, Bild, Ton, Welt) |
 | H | Hilfe ein/aus |
 
 **Thermik:** Warme Luft steigt in Schläuchen auf, die mit dem Wind treiben und nach einigen Minuten vergehen. Der blaue Pfeil unter dem Kompass zeigt zum nächsten kräftigen Bart. Darin kreisen, bis das Variometer (Balken rechts unten) grün zeigt. Thermik braucht Sonne: Mittags ist sie am stärksten, nachts fast weg, bei Bewölkung und Sandsturm schwach.
+
+**Ton:** Komplett prozedural, ohne Audiodateien (`UFarwingFlightAudio`): Fahrtwind und Dröhnen werden mit dem Tempo lauter und heller, in Kurven wandert der Wind zur Seite, der Wüstenwind folgt dem Wetter (im Sandsturm kräftig). Dazu ein Wusch je Flügelschlag, das Vario piept im Aufwind (abschaltbar im Menü) und F lässt den Falken rufen. Lautstärke im Menü unter Ton.
 
 **Greifvögel:** Einige Bussarde kreisen in der Thermik im Umkreis von knapp 2 km. Wo sie sich hochschrauben, steht ein Bart (`AFarwingSoarers`).
 

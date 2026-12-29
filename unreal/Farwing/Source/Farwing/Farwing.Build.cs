@@ -12,7 +12,7 @@ public class Farwing : ModuleRules
 
 		// UDP-Empfang der Tracker-Werte; Mesh-Bau zur Laufzeit (Vegetation)
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"Sockets", "Networking", "Json", "MeshDescription", "StaticMeshDescription", "MeshConversion"
+			"Sockets", "Networking", "Json", "MeshDescription", "StaticMeshDescription", "MeshConversion", "AudioMixer"
 		});
 	}
 }

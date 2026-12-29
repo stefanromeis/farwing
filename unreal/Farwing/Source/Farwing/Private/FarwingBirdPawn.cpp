@@ -1,4 +1,5 @@
 #include "FarwingBirdPawn.h"
+#include "FarwingFlightAudio.h"
 #include "FarwingEnvironment.h"
 #include "Farwing.h"
 #include "FarwingTrackerReceiver.h"
@@ -99,6 +100,9 @@ AFarwingBirdPawn::AFarwingBirdPawn()
 	Camera->SetFieldOfView(70.f);
 
 	Tracker = CreateDefaultSubobject<UFarwingTrackerReceiver>(TEXT("Tracker"));
+
+	Audio = CreateDefaultSubobject<UFarwingFlightAudio>(TEXT("FlightAudio"));
+	Audio->SetupAttachment(Root);
 }
 
 const FFarwingFlightParams& AFarwingBirdPawn::Params() const
@@ -250,6 +254,7 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::R)) { FaceSun(); ResetFlight(); }
 		if (PC->WasInputKeyJustPressed(EKeys::H)) { bShowHelp = !bShowHelp; HelpTimer = -1.f; }
+		if (PC->WasInputKeyJustPressed(EKeys::F) && Audio) Audio->Cry();
 		if (PC->WasInputKeyJustPressed(EKeys::Tab))
 		{
 			ControlMode = ControlMode == EFarwingControlMode::Tracker ? EFarwingControlMode::Keyboard : EFarwingControlMode::Tracker;
@@ -496,7 +501,19 @@ void AFarwingBirdPawn::Tick(float DeltaSeconds)
 	StepFlight(Dt, In);
 	UpdateVisuals(Dt, In.Look);
 	UpdateTrails(DeltaSeconds);
+	UpdateAudio();
 	DrawHud(In);
+}
+
+void AFarwingBirdPawn::UpdateAudio()
+{
+	if (!Audio) return;
+	const FFarwingSettings& Set = FFarwingSettings::Get();
+	Audio->SetFlightState(Speed, Roll, Climb, WindSpeed, Gustiness, bGrounded, Set.Volume, Set.bVario);
+	// ein Wusch je Flügelschlag
+	const int32 Cycle = FMath::FloorToInt32(FlapPhase / UE_TWO_PI);
+	if (Cycle != LastFlapCycle && FlapAmt > 0.15f && !bGrounded) Audio->Flap(FlapAmt);
+	LastFlapCycle = Cycle;
 }
 
 FFarwingFlightState AFarwingBirdPawn::GetFlightState() const

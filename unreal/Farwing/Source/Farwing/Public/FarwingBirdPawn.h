@@ -14,6 +14,7 @@ class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UFarwingTrackerReceiver;
+class UFarwingFlightAudio;
 class AFarwingWater;
 
 UENUM(BlueprintType)
@@ -118,6 +119,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Farwing")
 	void ResetFlight();
 	void FaceSun();
+	void UpdateAudio();
+	int32 LastFlapCycle = 0;
 
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetSpeedMS() const { return Speed; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeightAboveGroundM() const { return AGL; }
@@ -158,6 +161,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UFarwingTrackerReceiver> Tracker;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UFarwingFlightAudio> Audio;
 
 private:
 	const FFarwingFlightParams& Params() const;
