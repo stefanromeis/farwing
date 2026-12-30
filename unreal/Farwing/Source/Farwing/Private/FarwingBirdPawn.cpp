@@ -8,8 +8,12 @@
 #include "FarwingSettings.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
+#include "Animation/MorphTarget.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -70,6 +74,18 @@ AFarwingBirdPawn::AFarwingBirdPawn()
 	WingL = MakeProc(TEXT("WingL"), ShoulderL);
 	WingR = MakeProc(TEXT("WingR"), ShoulderR);
 
+	// Beine: nur am Boden sichtbar, Hüftgelenk dreht beim Laufen
+	HipL = CreateDefaultSubobject<USceneComponent>(TEXT("HipL"));
+	HipL->SetupAttachment(Root);
+	HipL->SetRelativeLocation(FVector(HipX, -2.6, HipZ));
+	HipR = CreateDefaultSubobject<USceneComponent>(TEXT("HipR"));
+	HipR->SetupAttachment(Root);
+	HipR->SetRelativeLocation(FVector(HipX, 2.6, HipZ));
+	LegL = MakeProc(TEXT("LegL"), HipL);
+	LegR = MakeProc(TEXT("LegR"), HipR);
+	LegL->SetVisibility(false);
+	LegR->SetVisibility(false);
+
 	// Strömungslinien hinter den Flügelspitzen, Punkte in Weltkoordinaten
 	for (int32 i = 0; i < 2; ++i)
 	{
@@ -81,11 +97,17 @@ AFarwingBirdPawn::AFarwingBirdPawn()
 		Trails[i] = T;
 	}
 
+	FalconMesh = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("FalconMesh"));
+	FalconMesh->SetupAttachment(Root);
+	FalconMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FalconMesh->SetCastShadow(true);
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(Root);
 	CameraBoom->TargetArmLength = 450.f;
 	CameraBoom->SocketOffset = FVector(0, 0, 60);
 	CameraBoom->bDoCollisionTest = true;
+	CameraBoom->ProbeSize = 6.f;
 	CameraBoom->bUsePawnControlRotation = false;
 	CameraBoom->bInheritPitch = true;
 	CameraBoom->bInheritYaw = true;
@@ -123,11 +145,27 @@ void AFarwingBirdPawn::BeginPlay()
 	else
 	{
 		BuildProceduralBird();
+		if (SetupFalconMesh())
+		{
+			// prozedurale Teile unsichtbar, aber weiter bewegt (Flügelspitzen für die Randwirbel)
+			for (UProceduralMeshComponent* C : { BodyProc.Get(), TailProc.Get(), WingL.Get(), WingR.Get(), LegL.Get(), LegR.Get() })
+			{
+				C->SetVisibility(false);
+			}
+		}
 	}
 
 	StartCm = GetActorLocation();
 	FaceSun();
 	ResetFlight();
+}
+
+float AFarwingBirdPawn::StandHeightCm() const
+{
+	// Ursprung über dem Boden, so dass die Füße bei der aktuellen Körperneigung aufsetzen
+	const float A = Pitch * 0.9f;
+	const float HipWorldZ = HipX * FMath::Sin(A) + HipZ * FMath::Cos(A);
+	return -HipWorldZ + FarwingBirdModel::LegLength + 0.6f;
 }
 
 void AFarwingBirdPawn::FaceSun()
@@ -138,6 +176,184 @@ void AFarwingBirdPawn::FaceSun()
 	SetActorRotation(FRotator(0.f, AFarwingEnvironment::SunAzimuthAt(FMath::Fmod(H + 24.f, 24.f)), 0.f));
 }
 
+namespace
+{
+	// Knochen des Blender-Falken in Eltern-vor-Kind-Reihenfolge
+	const TCHAR* const FalconBones[][2] = {
+		{ TEXT("pelvis"), nullptr }, { TEXT("chest"), TEXT("pelvis") }, { TEXT("neck"), TEXT("chest") }, { TEXT("head"), TEXT("neck") },
+		{ TEXT("tail"), TEXT("pelvis") }, { TEXT("tail_L"), TEXT("tail") }, { TEXT("tail_R"), TEXT("tail") },
+		{ TEXT("upperarm_L"), TEXT("chest") }, { TEXT("forearm_L"), TEXT("upperarm_L") }, { TEXT("hand_L"), TEXT("forearm_L") },
+		{ TEXT("upperarm_R"), TEXT("chest") }, { TEXT("forearm_R"), TEXT("upperarm_R") }, { TEXT("hand_R"), TEXT("forearm_R") },
+		{ TEXT("thigh_L"), TEXT("pelvis") }, { TEXT("foot_L"), TEXT("thigh_L") },
+		{ TEXT("thigh_R"), TEXT("pelvis") }, { TEXT("foot_R"), TEXT("thigh_R") },
+	};
+}
+
+bool AFarwingBirdPawn::SetupFalconMesh()
+{
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Farwing/Falcon/SK_Falcon.SK_Falcon"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mesh)
+	{
+		UE_LOG(LogFarwing, Log, TEXT("SK_Falcon nicht gefunden – prozeduraler Falke (Scripts/import_falcon.py importiert das Blender-Modell)"));
+		return false;
+	}
+	if (!Mesh->GetSkeleton())
+	{
+		UE_LOG(LogFarwing, Warning, TEXT("SK_Falcon ohne Skelett – Scripts/import_falcon.py erneut ausführen; prozeduraler Falke"));
+		return false;
+	}
+	// Ruhelage im Komponentenraum aus dem Referenzskelett
+	const FReferenceSkeleton& RS = Mesh->GetRefSkeleton();
+	TArray<FTransform> CS;
+	CS.SetNum(RS.GetNum());
+	for (int32 i = 0; i < RS.GetNum(); ++i)
+	{
+		const int32 P = RS.GetParentIndex(i);
+		CS[i] = P == INDEX_NONE ? RS.GetRefBonePose()[i] : RS.GetRefBonePose()[i] * CS[P];
+	}
+	auto Pos = [&](const TCHAR* Name)
+	{
+		const int32 I = RS.FindBoneIndex(FName(Name));
+		return I == INDEX_NONE ? FVector::ZeroVector : CS[I].GetLocation();
+	};
+	for (const auto& B : FalconBones)
+	{
+		const int32 I = RS.FindBoneIndex(FName(B[0]));
+		if (I == INDEX_NONE)
+		{
+			UE_LOG(LogFarwing, Warning, TEXT("SK_Falcon: Knochen %s fehlt – prozeduraler Falke"), B[0]);
+			return false;
+		}
+		FalconRefCS.Add(FName(B[0]), CS[I].GetRotation());
+	}
+
+	// Ausrichtung aus dem Skelett selbst ableiten (Kopf vorn, rechter Flügel rechts), unabhängig von FBX-Achsen
+	FVector Fwd = Pos(TEXT("head")) - Pos(TEXT("pelvis"));
+	FVector Right = Pos(TEXT("upperarm_R")) - Pos(TEXT("upperarm_L"));
+	const float BodyLen = Fwd.Size();
+	if (BodyLen < UE_KINDA_SMALL_NUMBER || Right.IsNearlyZero())
+	{
+		return false;
+	}
+	Fwd /= BodyLen;
+	Right = (Right - Fwd * FVector::DotProduct(Right, Fwd)).GetSafeNormal();
+	const FVector Up = FVector::CrossProduct(Fwd, Right);
+	if (FVector::DotProduct(Pos(TEXT("foot_L")) - Pos(TEXT("pelvis")), Up) > 0.f)
+	{
+		UE_LOG(LogFarwing, Warning, TEXT("SK_Falcon scheint gespiegelt importiert (Füße oben) – FBX-Export prüfen"));
+	}
+	FalconFix = FQuat(FMatrix(Fwd, Right, Up, FVector::ZeroVector)).Inverse();
+	const float Scale = 19.f / BodyLen;          // Becken → Kopf ist im Blender-Modell 19 cm
+	FalconMesh->SetSkinnedAssetAndUpdate(Mesh);
+	FalconMesh->SetRelativeRotation(FalconFix);
+	FalconMesh->SetRelativeScale3D(FVector(Scale));
+	FalconMesh->SetRelativeLocation(FVector(-5.f, 0.f, 0.f) - FalconFix.RotateVector(Pos(TEXT("pelvis"))) * Scale);
+
+	// Faltform (Flügel am Boden angelegt) als Morph Target; die Posen-Komponente rechnet Morphs nicht selbst
+	FoldMorph = Mesh->FindMorphTargetAndIndex(TEXT("Fold"), FoldMorphIdx);
+	FalconMesh->MorphTargetWeights.SetNumZeroed(Mesh->GetMorphTargets().Num());
+	if (!FoldMorph)
+	{
+		UE_LOG(LogFarwing, Warning, TEXT("SK_Falcon: Morph Target Fold fehlt"));
+	}
+	bFalconMesh = true;
+	UE_LOG(LogFarwing, Log, TEXT("Blender-Falke geladen (Maßstab %.2f)"), Scale);
+	return true;
+}
+
+void AFarwingBirdPawn::UpdateFalconPose(float Dt, float VisPitchDeg, float Swing, float Spread)
+{
+	// Alle Drehungen erst im Vogelraum (X vorn, Y rechts, Z oben; FRotator: Nicken, Gieren, Rollen),
+	// dann in den Komponentenraum des Meshes umgerechnet und entlang der Knochenkette aufmultipliziert.
+	const float GB = GroundBlend;
+	LandBlend = Approach(LandBlend, bGrounded ? 1.f : FMath::Clamp(1.f - AGL / 4.f, 0.f, 1.f), 4.f, Dt);
+	const float S = FMath::Sin(FlapPhase) * FlapAmt;
+	const float SLag = FMath::Sin(FlapPhase - 0.7f) * FlapAmt;    // Hand schwingt nach
+	const float UpDeg = FMath::RadiansToDegrees(0.12f - Tuck * 0.12f + S * 0.85f) + Flare * 12.f;
+	const float FlareFwd = -Flare * 22.f;              // Flügel beim Abfangen nach vorn
+	const float RollDeg = FMath::RadiansToDegrees(Roll);
+	auto Rot = [](float P, float Y, float R) { return FRotator(P, Y, R).Quaternion(); };
+	auto Fly = [GB](const FQuat& Q) { return FQuat::Slerp(Q, FQuat::Identity, GB); };   // am Boden: Ruhelage + Faltform
+
+	TMap<FName, FQuat> Own;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const float s = i == 0 ? 1.f : -1.f;             // +1 rechts (+Y): Gieren + = nach hinten, Rollen − = hoch
+		const TCHAR* Sfx = i == 0 ? TEXT("_R") : TEXT("_L");
+		// beim Fressen „manteln“: Flügel leicht geöffnet und gesenkt über die Beute
+		Own.Add(FName(FString(TEXT("upperarm")) + Sfx), Fly(Rot(0.f, s * (Tuck * 28.f + FlareFwd), -s * UpDeg)) * Rot(0.f, -s * 10.f * EatBlend, s * 14.f * EatBlend));
+		Own.Add(FName(FString(TEXT("forearm")) + Sfx), Fly(Rot(0.f, s * Tuck * 16.f, -s * FMath::RadiansToDegrees(S * 0.18f))));
+		Own.Add(FName(FString(TEXT("hand")) + Sfx), Fly(Rot(0.f, s * Tuck * 26.f, -s * FMath::RadiansToDegrees(SLag * 0.35f))));
+		// Beine: im Flug nach hinten unter den Schwanz gelegt, zur Landung nach vorn, am Boden senkrecht
+		const float Leg = FMath::Max(GB, LandBlend * 0.85f);
+		const float Stand = -VisPitchDeg + (i == 0 ? -Swing : Swing);
+		Own.Add(FName(FString(TEXT("thigh")) + Sfx), Rot(FMath::Lerp(-75.f, Stand, Leg), 0.f, 0.f));
+	}
+	// Schwanz: fächert langsam auf, am Boden leicht angehoben
+	Own.Add(TEXT("tail"), Rot(FMath::Lerp(FMath::RadiansToDegrees(Pitch) * -0.3f + Flare * 20.f, -14.f, GB), 0.f, 0.f));
+	const float SpreadDeg = (Spread - 0.85f) * 45.f;
+	Own.Add(TEXT("tail_L"), Rot(0.f, SpreadDeg + 10.f * EatBlend, 0.f));
+	Own.Add(TEXT("tail_R"), Rot(0.f, -SpreadDeg - 10.f * EatBlend, 0.f));
+	// Kopf bleibt waagerecht (gegen Rollen und Nicken) und schaut in Blickrichtung
+	// --- am Boden: Ruhe (umschauen, atmen, schütteln) und Fressen ---
+	PoseTime += Dt;
+	const bool bWalking = FMath::Abs(WalkSpeed) > 5.f || LandingT > 0.f || TakeoffHops >= 0;
+	RestBlend = Approach(RestBlend, bGrounded && !bWalking ? 1.f : 0.f, 3.f, Dt);
+	EatBlend = Approach(EatBlend, bEating ? 1.f : 0.f, 3.f, Dt);
+	const float Idle = RestBlend * (1.f - EatBlend);
+	// Greifvögel bewegen den Kopf ruckartig: halten, schnell umblicken, halten
+	LookT -= Dt;
+	if (LookT <= 0.f)
+	{
+		LookT = FMath::FRandRange(0.7f, 3.2f);
+		LookYawT = FMath::RandBool() ? FMath::FRandRange(-75.f, 75.f) : FMath::FRandRange(-20.f, 20.f);
+		LookPitchT = FMath::FRandRange(-18.f, 14.f);   // auch mal zum Himmel
+	}
+	LookYaw = Approach(LookYaw, LookYawT, 14.f, Dt);
+	LookPitch = Approach(LookPitch, LookPitchT, 14.f, Dt);
+	// Schütteln: alle 12–30 s das Gefieder aufplustern und schütteln (0,8 s)
+	RouseT -= Dt * Idle;
+	if (RouseT <= 0.f) { RouseT = FMath::FRandRange(12.f, 30.f); RouseAge = 0.f; }
+	RouseAge += Dt;
+	const float RouseEnv = RouseAge < 0.8f ? FMath::Sin(UE_PI * RouseAge / 0.8f) : 0.f;
+	const float Shake = FMath::Sin(RouseAge * 34.f) * RouseEnv;
+	// Fressen: Kopf runter, zupfen, ruckartig hochreißen, schlucken
+	const float EatCycle = FMath::Fmod(PoseTime, 1.6f) / 1.6f;
+	const float EatTarget = EatCycle < 0.5f ? -55.f + FMath::Sin(EatCycle * 40.f) * 5.f : EatCycle < 0.62f ? -12.f : -40.f;
+	EatHead = Approach(EatHead, EatTarget, EatCycle < 0.62f && EatCycle >= 0.5f ? 22.f : 9.f, Dt);
+	const float EatYaw = EatCycle >= 0.5f && EatCycle < 0.7f ? 18.f * FMath::Sin((EatCycle - 0.5f) * 5.f * UE_TWO_PI) : 0.f;
+	const float Breath = FMath::Sin(PoseTime * 2.8f) * 1.2f * RestBlend;
+
+	const FQuat Neck = Rot(-VisPitchDeg * 0.25f + EatHead * 0.4f * EatBlend, LookSmoothed * 25.f + LookYaw * 0.35f * Idle, -RollDeg * 0.35f + Shake * 10.f * Idle);
+	const FQuat Head = Rot(-VisPitchDeg * 0.25f + LookPitch * Idle + EatHead * 0.6f * EatBlend, LookSmoothed * 25.f + LookYaw * 0.65f * Idle + EatYaw * EatBlend,
+		-RollDeg * 0.35f - Shake * 14.f * Idle);
+	Own.Add(TEXT("neck"), Neck);
+	Own.Add(TEXT("head"), Head);
+	Own.Add(TEXT("chest"), Rot(Breath, 0.f, Shake * 6.f * Idle));
+	*Own.Find(TEXT("tail")) = Own.FindRef(TEXT("tail")) * Rot(0.f, Shake * 14.f * Idle + FMath::Sin(PoseTime * 0.7f) * 3.f * Idle, 0.f);
+
+	TMap<FName, FQuat> Total;
+	const FQuat FixInv = FalconFix.Inverse();
+	for (const auto& B : FalconBones)
+	{
+		const FName Name(B[0]);
+		const FQuat* Df = Own.Find(Name);
+		const FQuat Dc = Df ? FixInv * *Df * FalconFix : FQuat::Identity;
+		const FQuat Parent = B[1] ? Total.FindRef(FName(B[1])) : FQuat::Identity;
+		const FQuat T = Parent * Dc;
+		Total.Add(Name, T);
+		FalconMesh->SetBoneRotationByName(Name, (T * FalconRefCS.FindRef(Name)).Rotator(), EBoneSpaces::ComponentSpace);
+	}
+
+	if (FoldMorph && FalconMesh->MorphTargetWeights.IsValidIndex(FoldMorphIdx))
+	{
+		FalconMesh->MorphTargetWeights[FoldMorphIdx] = GB * (1.f - 0.45f * EatBlend - 0.25f * RouseEnv * Idle);   // beim Manteln/Schütteln etwas geöffnet
+		if (GB > 0.001f) FalconMesh->ActiveMorphTargets.Add(FoldMorph, FoldMorphIdx);
+		else FalconMesh->ActiveMorphTargets.Remove(FoldMorph);
+		FalconMesh->MarkRenderDynamicDataDirty();
+	}
+}
+
 void AFarwingBirdPawn::BuildProceduralBird()
 {
 	using namespace FarwingBirdModel;
@@ -146,12 +362,14 @@ void AFarwingBirdPawn::BuildProceduralBird()
 	BuildTail(TailProc, Pal);
 	BuildWing(WingR, 1.f, Pal);
 	BuildWing(WingL, -1.f, Pal);
+	BuildLeg(LegL, Pal);
+	BuildLeg(LegR, Pal);
 
 	BirdMats.Reset();
 	if (UMaterialInterface* VertexMat = LoadVertexMaterial())
 	{
 		// Gefiederzeichnung aus den Vertexfarben
-		for (UProceduralMeshComponent* C : { BodyProc.Get(), TailProc.Get(), WingL.Get(), WingR.Get() })
+		for (UProceduralMeshComponent* C : { BodyProc.Get(), TailProc.Get(), WingL.Get(), WingR.Get(), LegL.Get(), LegR.Get() })
 		{
 			for (int32 i = 0; i < C->GetNumSections(); ++i) C->SetMaterial(i, VertexMat);
 		}
@@ -173,6 +391,8 @@ void AFarwingBirdPawn::BuildProceduralBird()
 		Apply(TailProc, TailSlots, UE_ARRAY_COUNT(TailSlots));
 		Apply(WingL, WingSlots, UE_ARRAY_COUNT(WingSlots));
 		Apply(WingR, WingSlots, UE_ARRAY_COUNT(WingSlots));
+		LegL->SetMaterial(0, BirdMats[Beak]);
+		LegR->SetMaterial(0, BirdMats[Beak]);
 	}
 	TrailMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Farwing/Birds/M_WingTrail.M_WingTrail"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	for (UProceduralMeshComponent* T : Trails) if (T && TrailMat) T->SetMaterial(0, TrailMat);
@@ -198,7 +418,9 @@ void AFarwingBirdPawn::ResetFlight()
 	Pitch = -0.05f; Roll = 0.f;
 	Speed = StartSpeedMS; Tuck = 0.f; FlapAmt = 0.f; FlapPhase = 0.f;
 	Climb = 0.f; AGL = StartHeightM; Updraft = 0.f;
-	bGrounded = false;
+	bGrounded = false; WalkSpeed = 0.f; GroundBlend = 0.f;
+	TakeoffHops = -1; HopZ = HopVz = Crouch = CrouchT = HopSpeed = 0.f; LiftOffAssist = 0.f;
+	Flare = 0.f; LandingT = 0.f; RollSpeed = 0.f;
 	SetActorLocationAndRotation(PosCm, FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(Yaw), 0.f));
 }
 
@@ -211,7 +433,7 @@ void AFarwingBirdPawn::PlaceBird(FVector WorldCm, float YawDeg, float HeightM, f
 	ResetFlight();
 	StartHeightM = KeepHeight;
 	Speed = SpeedMS;
-	TrailPoints[0].Reset(); TrailPoints[1].Reset();
+	TrailParticles[0].Reset(); TrailParticles[1].Reset(); LastTip[0] = LastTip[1] = FVector::ZeroVector;
 }
 
 bool AFarwingBirdPawn::TraceGround(const FVector& AtCm, float& OutGroundZCm) const
@@ -308,26 +530,105 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 
 	if (bGrounded)
 	{
+		// am Boden: aufrecht stehen, mit W/S laufen, mit A/D drehen, Flügelschlag startet
 		Speed = 0.f;
+		Flare = Approach(Flare, 0.f, 4.f, Dt);          // Abfang-Haltung klingt nach dem Aufsetzen aus
 		Roll = Approach(Roll, 0.f, 4.f, Dt);
-		Pitch = Approach(Pitch, 0.15f, 3.f, Dt);
-		Yaw += In.Roll * 1.5f * Dt;
-		FlapAmt = Approach(FlapAmt, In.Flap, 6.f, Dt);
-		if (In.Flap > 0.4f || In.Pitch > 0.6f)
+		Pitch = Approach(Pitch, StandPitch - (bEating ? 0.55f : 0.f), 3.f, Dt);   // zum Fressen weit vorgebeugt
+		if (TakeoffHops < 0 && In.Flap > 0.4f && LandingT < 0.5f)
 		{
-			bGrounded = false; Speed = 11.f; Pitch = 0.5f; PosCm.Z += 80.f; FlapAmt = 1.f;
+			LandingT = 0.f; RollSpeed = 0.f;
+			TakeoffHops = 0; CrouchT = 0.22f; HopZ = HopVz = 0.f; HopSpeed = 0.f; WalkSpeed = 0.f;
 		}
-		else
+		if (TakeoffHops >= 0)
 		{
-			PosCm.Z = GroundZ(PosCm) + 50.f;
-			AGL = 0.5f; Climb = 0.f; Updraft = 0.f;
+			// Absprung wie ein echter Falke: ducken, abstoßen, schlagen, aufsetzen, noch einmal kräftiger – dann trägt die Luft
+			const bool bInAir = HopZ > 0.f || HopVz > 0.f;
+			if (!bInAir)
+			{
+				Crouch = Approach(Crouch, 1.f, 14.f, Dt);
+				FlapAmt = Approach(FlapAmt, 0.35f, 6.f, Dt);           // Flügel öffnen sich schon im Ducken
+				CrouchT -= Dt;
+				if (CrouchT <= 0.f)
+				{
+					++TakeoffHops;
+					HopVz = TakeoffHops == 1 ? 1.7f : 2.6f;           // m/s nach oben
+					HopSpeed = FMath::Max(HopSpeed, TakeoffHops == 1 ? 2.5f : 5.5f);
+				}
+			}
+			else
+			{
+				Crouch = Approach(Crouch, 0.f, 18.f, Dt);
+				FlapAmt = Approach(FlapAmt, TakeoffHops == 1 ? 0.75f : 1.f, 8.f, Dt);
+				HopVz -= G * (0.55f - 0.15f * FlapAmt) * Dt;          // Flügelschläge tragen einen Teil
+				HopZ += HopVz * Dt;
+				HopSpeed = Approach(HopSpeed, TakeoffHops == 1 ? 3.f : 7.f, 1.5f, Dt);
+				if (TakeoffHops >= 2 && HopVz < 0.4f)
+				{
+					// oben am zweiten Hüpfer: frei fliegen
+					bGrounded = false; TakeoffHops = -1; Speed = HopSpeed; LiftOffAssist = 1.f; Pitch = 0.3f; FlapAmt = 1.f;
+					PosCm.Z = GroundZ(PosCm) + StandHeightCm() + HopZ * M2CM;
+					AGL = HopZ; HopZ = HopVz = 0.f; Crouch = 0.f;
+					AdvancePhase(Dt);
+					return;
+				}
+				if (HopZ <= 0.f)
+				{
+					HopZ = 0.f; HopVz = 0.f; CrouchT = 0.12f;            // aufgesetzt, kurz federn
+				}
+			}
+			Pitch = Approach(Pitch, bInAir ? 0.15f : StandPitch + 0.15f * Crouch, 5.f, Dt);
+			PosCm += FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f) * HopSpeed * M2CM * Dt;
+			Speed = HopSpeed;
+			PosCm.Z = GroundZ(PosCm) + StandHeightCm() - Crouch * 3.f + HopZ * M2CM;
+			AGL = HopZ; Climb = HopVz; Updraft = 0.f;
+			AdvancePhase(Dt);
+			return;
+		}
+		if (LandingT > 0.f)
+		{
+			// Aufsetzen: in die Beine federn, ein paar Trippelschritte auslaufen, mit zwei, drei Schlägen ausbalancieren
+			LandingT -= Dt;
+			RollSpeed = Approach(RollSpeed, 0.f, 3.5f, Dt);
+			Crouch = Approach(Crouch, LandingT > 0.75f ? 1.f : 0.f, LandingT > 0.75f ? 16.f : 4.f, Dt);
+			FlapAmt = Approach(FlapAmt, LandingT > 0.45f ? 0.45f : 0.f, 5.f, Dt);
+			Pitch = Approach(Pitch, StandPitch + 0.2f * Crouch, 4.f, Dt);
+			PosCm += FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f) * RollSpeed * M2CM * Dt;
+			WalkSpeed = FMath::Min(RollSpeed * M2CM, WalkMaxCmS);
+			WalkPhase += WalkSpeed / 9.f * UE_PI * Dt;
+			const float Target = GroundZ(PosCm) + StandHeightCm() - Crouch * 3.f;
+			PosCm.Z = PosCm.Z < Target ? Target : Approach(PosCm.Z, Target, 10.f, Dt);
+			Speed = RollSpeed; AGL = 0.f; Climb = 0.f; Updraft = 0.f;
+			if (LandingT <= 0.f) { WalkSpeed = 0.f; RollSpeed = 0.f; }
+			AdvancePhase(Dt);
+			return;
+		}
+		FlapAmt = Approach(FlapAmt, In.Flap, 6.f, Dt);
+		Crouch = 0.f;
+		
+		{
+			const float WalkTarget = (In.Pitch > 0.f ? In.Pitch : In.Pitch * 0.4f) * WalkMaxCmS;
+			WalkSpeed = Approach(WalkSpeed, WalkTarget, 5.f, Dt);
+			const float Turn = In.Roll * 1.8f;
+			Yaw += Turn * Dt;
+			PosCm += FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f) * WalkSpeed * Dt;
+			// Schrittfolge: eine halbe Periode je Schritt (≈ 9 cm), Drehen auf der Stelle trippelt auch
+			WalkPhase += (FMath::Abs(WalkSpeed) / 9.f + FMath::Abs(Turn) * 0.7f) * UE_PI * Dt;
+			const float Target = GroundZ(PosCm) + StandHeightCm();
+			PosCm.Z = PosCm.Z < Target ? Target : Approach(PosCm.Z, Target, 8.f, Dt);   // nach der Landung weich absetzen
+			AGL = 0.f; Climb = 0.f; Updraft = 0.f;
 			AdvancePhase(Dt);
 			return;
 		}
 	}
 
+	LiftOffAssist = Approach(LiftOffAssist, 0.f, 0.6f, Dt);
+	const float Stall = P.StallSpeed * (1.f - 0.6f * LiftOffAssist);
 	Tuck = Approach(Tuck, In.Tuck, 3.f, Dt);
-	const float FlapTarget = In.Flap * (1.f - 0.8f * Tuck);
+	// Abfangen: unter ~5 m, nicht zu schnell, nicht im Sturzflug, sinkend
+	const float FlareTarget = (Tuck < 0.3f && Speed < 22.f && Climb < 1.5f && In.Flap < 0.3f) ? FMath::Clamp((5.f - AGL) / 4.f, 0.f, 1.f) : 0.f;
+	Flare = Approach(Flare, FlareTarget, 3.f, Dt);
+	const float FlapTarget = FMath::Max(In.Flap * (1.f - 0.8f * Tuck), Speed > 5.f ? 0.6f * Flare : 0.f);   // Bremsschläge
 	FlapAmt = Approach(FlapAmt, FlapTarget, FlapTarget > FlapAmt ? 7.f : 2.5f, Dt);
 
 	// Turbulenz: Wind, Aufwind, Bodennähe
@@ -341,15 +642,16 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 	const float Climb01 = FMath::DegreesToRadians(P.MaxClimbDeg);
 	const float Dive01 = FMath::DegreesToRadians(P.MaxDiveDeg);
 	float PitchTarget = In.Pitch >= 0.f ? In.Pitch * Climb01 : In.Pitch * FMath::Lerp(Climb01, Dive01, Tuck);
+	PitchTarget -= 0.05f * (1.f - FlapAmt);   // ohne Schlagen leicht abwärts gleiten, so bleibt Fahrt erhalten
 	if (Tuck > 0.25f) PitchTarget = FMath::Min(PitchTarget, -Tuck * Dive01);
-	if (Speed < P.StallSpeed) PitchTarget = FMath::Min(PitchTarget, -0.05f - 0.6f * (P.StallSpeed - Speed) / P.StallSpeed);
+	if (Speed < Stall) PitchTarget = FMath::Min(PitchTarget, -0.05f - 0.6f * (Stall - Speed) / Stall);
 	Pitch = Approach(Pitch, PitchTarget, P.PitchResponse, Dt) + TurbPitch * Dt * 2.f;
 
 	// Koordinierte Kurve: Querneigung → Drehrate
 	Yaw += G * FMath::Tan(Roll) / FMath::Max(Speed, 7.f) * Dt;
 
-	const float Drag = P.DragSpread * (1.f - Tuck) + P.DragTucked * Tuck + 0.0008f * FMath::Abs(Roll);
-	const float Thrust = FlapAmt * P.FlapThrust * FMath::Max(0.f, 1.f - Speed / P.FlapSpeedLimit);
+	const float Drag = P.DragSpread * (1.f - Tuck) + P.DragTucked * Tuck + 0.0008f * FMath::Abs(Roll) + 0.006f * Flare;
+	const float Thrust = FMath::Max(0.f, FlapAmt - 0.6f * Flare) * P.FlapThrust * FMath::Max(0.f, 1.f - Speed / P.FlapSpeedLimit);
 	Speed += (-G * FMath::Sin(Pitch) - Drag * Speed * Speed + Thrust) * Dt;
 	Speed = FMath::Clamp(Speed, 0.f, P.MaxSpeed);
 
@@ -361,11 +663,12 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 	Thermal = bThermals ? Thermals.Sample(PosCm, AGL, SimTime, Wind) : FFarwingThermalSample();
 	Updraft = Ridge + Thermal.LiftMS + ExternalLiftMS;
 
-	const float SlowSink = FMath::Max(0.f, 12.f - Speed) * 0.35f * (1.f - FlapAmt * 0.7f);
+	const float SlowSink = FMath::Max(0.f, 12.f - Speed) * 0.35f * (1.f - FlapAmt * 0.7f) * (1.f - 0.8f * LiftOffAssist);
 	const FVector Forward = FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(Yaw), 0.f).Vector();
 	FVector Vel = Forward * Speed;
 	Vel.X += Wind.X; Vel.Y += Wind.Y;          // der Vogel treibt mit der Luftmasse
 	Vel.Z += Updraft + FlapAmt * P.FlapLift - SlowSink;
+	Vel.Z = FMath::Lerp(Vel.Z, FMath::Max(Vel.Z, -1.2), Flare);     // weich herunterschweben statt aufschlagen
 	PosCm += Vel * (M2CM * Dt);
 
 	const float Ground = GroundZ(PosCm);
@@ -375,7 +678,10 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 		PosCm.Z = Ground + 50.f; AGL = 0.5f;
 		if (Pitch < 0.f) Pitch *= 0.3f;
 		Speed *= FMath::Exp(-Dt * (Speed < 12.f ? 3.f : 0.8f));
-		if (Speed < 8.f && In.Flap < 0.3f) bGrounded = true;
+		if (Speed < 14.f && In.Flap < 0.3f)
+		{
+			bGrounded = true; LandingT = 1.f; RollSpeed = FMath::Min(Speed, 4.f); Crouch = 0.f; Tuck = 0.f;
+		}
 	}
 	Climb = Approach(Climb, static_cast<float>(Vel.Z), 2.f, Dt);
 	AdvancePhase(Dt);
@@ -383,18 +689,52 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 
 void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 {
-	SetActorLocationAndRotation(PosCm, FRotator(FMath::RadiansToDegrees(Pitch) * 0.9f, FMath::RadiansToDegrees(Yaw), FMath::RadiansToDegrees(Roll)));
+	// am Boden: Watscheln beim Laufen (leichtes Wiegen und Wippen)
+	const bool bFolded = bGrounded && TakeoffHops < 0 && LandingT < 0.35f;
+	GroundBlend = Approach(GroundBlend, bFolded ? 1.f : 0.f, bFolded ? 5.f : 9.f, Dt);
+	CamGroundBlend = Approach(CamGroundBlend, bGrounded && TakeoffHops < 0 ? 1.f : 0.f, 0.8f, Dt);   // zum Start öffnen sich die Flügel schnell
+	const float WalkAmt = FMath::Clamp(FMath::Abs(WalkSpeed) / WalkMaxCmS + (bGrounded ? 0.f : -1.f), 0.f, 1.f);
+	const float StepS = FMath::Sin(WalkPhase);
+	const float VisPitchDeg = FMath::RadiansToDegrees(Pitch) * 0.9f + Flare * 35.f;   // beim Abfangen Brust nach vorn, Nase hoch
+	const FVector Bob(0.f, 0.f, FMath::Abs(StepS) * 0.9f * WalkAmt * GroundBlend);
+	SetActorLocationAndRotation(PosCm + Bob, FRotator(VisPitchDeg, FMath::RadiansToDegrees(Yaw),
+		FMath::RadiansToDegrees(Roll) + StepS * 5.f * WalkAmt * GroundBlend));
 
-	// Flügelschlag und Anlegen
-	const float TuckV = bGrounded ? 1.f : Tuck;
+	// Flügelschlag und Anlegen. Gierwinkel +: rechter Flügel (+Y) schwenkt nach hinten
 	const float S = FMath::Sin(FlapPhase) * FlapAmt;
-	const float UpDeg = FMath::RadiansToDegrees(0.12f - TuckV * 0.12f + S * 0.85f);
-	const float SweepDeg = FMath::RadiansToDegrees(TuckV * 0.9f);
-	ShoulderR->SetRelativeRotation(FRotator(0.f, -SweepDeg, -UpDeg));
-	ShoulderL->SetRelativeRotation(FRotator(0.f, SweepDeg, UpDeg));
-	const float Spread = FMath::Clamp(1.15f - TuckV * 0.6f - FMath::Clamp((Speed - 15.f) / 40.f, 0.f, 0.4f), 0.5f, 1.15f);
+	const float UpDeg = FMath::RadiansToDegrees(0.12f - Tuck * 0.12f + S * 0.85f);
+	const float SweepDeg = FMath::RadiansToDegrees(Tuck * 0.9f) - Flare * 18.f;
+	const FQuat FlyR = FRotator(0.f, SweepDeg, -UpDeg).Quaternion();
+	const FQuat FlyL = FRotator(0.f, -SweepDeg, UpDeg).Quaternion();
+	// am Boden zusammengelegt: erst nach hinten an den Rumpf schwenken, dann über die Flanke hängen
+	const FQuat FoldR = FRotator(0.f, 0.f, 35.f).Quaternion() * FRotator(0.f, 95.f, 0.f).Quaternion();
+	const FQuat FoldL = FRotator(0.f, 0.f, -35.f).Quaternion() * FRotator(0.f, -95.f, 0.f).Quaternion();
+	ShoulderR->SetRelativeRotation(FQuat::Slerp(FlyR, FoldR, GroundBlend));
+	ShoulderL->SetRelativeRotation(FQuat::Slerp(FlyL, FoldL, GroundBlend));
+	ShoulderR->SetRelativeLocation(FMath::Lerp(FVector(3, 3, 3), FVector(1, 4.4, 5.4), GroundBlend));
+	ShoulderL->SetRelativeLocation(FMath::Lerp(FVector(3, -3, 3), FVector(1, -4.4, 5.4), GroundBlend));
+	const FVector WingScale(1.f, FMath::Lerp(1.f, 0.68f, GroundBlend), 1.f);   // Handgelenk eingeknickt
+	WingR->SetRelativeScale3D(WingScale);
+	WingL->SetRelativeScale3D(WingScale);
+	const float TuckV = FMath::Max(Tuck, GroundBlend);
+	const float Spread = FMath::Max(FMath::Clamp(1.15f - TuckV * 0.6f - FMath::Clamp((Speed - 15.f) / 40.f, 0.f, 0.4f), 0.5f, 1.15f), FMath::Lerp(0.f, 1.3f, Flare));
 	TailProc->SetRelativeScale3D(FVector(1.f, Spread, 1.f));
-	TailProc->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(Pitch) * -0.3f, 0.f, 0.f));
+	TailProc->SetRelativeRotation(FRotator(FMath::Lerp(FMath::RadiansToDegrees(Pitch) * -0.3f + Flare * 20.f, -14.f, GroundBlend), 0.f, 0.f));
+
+	// Beine senkrecht unter dem Körper halten, beim Laufen abwechselnd vor und zurück
+	const bool bLegs = GroundBlend > 0.4f && !bFalconMesh;
+	LegL->SetVisibility(bLegs);
+	LegR->SetVisibility(bLegs);
+	const float Swing = StepS * 26.f * FMath::Clamp(FMath::Abs(WalkSpeed) / WalkMaxCmS * 1.5f + (bGrounded ? 0.f : -1.f), 0.f, 1.f);
+	const float Lift = FMath::Max(0.f, StepS) * 1.2f, LiftR = FMath::Max(0.f, -StepS) * 1.2f;
+	HipL->SetRelativeRotation(FRotator(-VisPitchDeg + Swing, 0.f, 0.f));
+	HipR->SetRelativeRotation(FRotator(-VisPitchDeg - Swing, 0.f, 0.f));
+	HipL->SetRelativeLocation(FVector(HipX, -2.6, HipZ + Lift * WalkAmt));
+	HipR->SetRelativeLocation(FVector(HipX, 2.6, HipZ + LiftR * WalkAmt));
+	if (bFalconMesh)
+	{
+		UpdateFalconPose(Dt, VisPitchDeg, Swing, Spread);
+	}
 
 	// Kamera: Abstand und Bildwinkel wachsen mit dem Tempo, leichte Schräglage, Umschauen
 	LookSmoothed = Approach(LookSmoothed, LookInput, 4.f, Dt);
@@ -407,13 +747,18 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 	{
 		CameraBoom->TargetArmLength = CamOverrideArm;
 		CameraBoom->SocketOffset = FVector::ZeroVector;
+		CameraBoom->SetRelativeLocation(FVector::ZeroVector);
 		CameraBoom->SetRelativeRotation(FRotator(CamOverridePitch, CamOverrideYaw, 0.f));
 	}
 	else
 	{
-		CameraBoom->TargetArmLength = (420.f + Speed * 3.5f) * Set.CameraDistance;
-		CameraBoom->SocketOffset = FVector(0, 0, 60);
-		CameraBoom->SetRelativeRotation(FRotator(-8.f, LookSmoothed * 100.f, 0.f));
+		// am Boden: näher heran, Drehpunkt über dem Rücken und Blick schräg von oben – der aufgerichtete Körper
+		// würde den Arm sonst in den Sand neigen, und die Kollision zöge die Kamera in den Vogel hinein
+		const float CB = CamGroundBlend;
+		CameraBoom->TargetArmLength = FMath::Lerp(420.f + Speed * 3.5f, 240.f, CB) * Set.CameraDistance;
+		CameraBoom->SocketOffset = FVector(0, 0, FMath::Lerp(60.f, 20.f, CB));
+		CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 25.f * CB));
+		CameraBoom->SetRelativeRotation(FRotator(-8.f - CB * (VisPitchDeg + 10.f), LookSmoothed * 100.f, 0.f));
 	}
 	Camera->SetRelativeRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Roll) * 0.3f * (1.f - FMath::Abs(LookSmoothed))));
 	const float TargetFov = Set.FieldOfView + FMath::Clamp((Speed - 18.f) * 0.4f, 0.f, 30.f);
@@ -422,60 +767,98 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 
 void AFarwingBirdPawn::UpdateTrails(float Dt)
 {
-	// Randwirbel an den Flügelspitzen: sichtbar bei hohem Tempo und unter Last (enge Kurve, Abfangen)
+	// Randwirbel an den Flügelspitzen als feine Partikel: sichtbar bei hohem Tempo und unter Last
+	// (enge Kurve, Abfangen). Jedes Teilchen bleibt in der Luft stehen, dreht sich um die Wirbelachse,
+	// wird größer und blasser; gezeichnet als weiche Scheibe (Mitte deckend, Rand durchsichtig).
 	const float Load = 1.f / FMath::Max(FMath::Cos(Roll), 0.3f) + FMath::Max(0.f, Climb) * 0.03f;
 	const float Strength = FFarwingSettings::Get().bWingTrails && TrailMat && !bGrounded
 		? FMath::Clamp(FMath::Max((Speed - 22.f) / 16.f, (Load - 1.3f) / 0.8f), 0.f, 1.f) * (1.f - Tuck * 0.3f) : 0.f;
 	TrailStrength = Approach(TrailStrength, Strength, 3.f, Dt);
 	TrailClock += Dt;
 
-	constexpr float Life = 0.9f;   // Sekunden
-	constexpr float SampleEvery = 0.02f;
-	const bool bSample = TrailClock - LastTrailSample >= SampleEvery;
-	if (bSample) LastTrailSample = TrailClock;
+	FVector CamPos = Camera->GetComponentLocation();
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager)
+	{
+		CamPos = PC->PlayerCameraManager->GetCameraLocation();
+	}
+	const FVector Fwd = GetActorForwardVector();
 
 	USceneComponent* Shoulders[2] = { ShoulderL.Get(), ShoulderR.Get() };
 	UProceduralMeshComponent* Wings[2] = { WingL.Get(), WingR.Get() };
 	for (int32 s = 0; s < 2; ++s)
 	{
-		TArray<FTrailPoint>& Pts = TrailPoints[s];
+		TArray<FTrailParticle>& Ps = TrailParticles[s];
 		UProceduralMeshComponent* Mesh = Trails[s];
 		if (!Mesh || !Wings[s]) continue;
 		const float Side = s == 0 ? -1.f : 1.f;
-		const FTransform WT = Wings[s]->GetComponentTransform();
-		const FVector Tip = WT.TransformPosition(FarwingBirdModel::WingTip(Side));
-		const FVector Span = Shoulders[s]->GetRightVector() * Side;
-		if (bSample) Pts.Insert({ Tip, Span, TrailClock, TrailStrength }, 0);
-		else if (Pts.Num() > 0) { Pts[0].Pos = Tip; Pts[0].Span = Span; }   // neuester Punkt klebt an der Spitze
-		while (Pts.Num() > 0 && TrailClock - Pts.Last().Born > Life) Pts.Pop();
+		const FVector Tip = Wings[s]->GetComponentTransform().TransformPosition(FarwingBirdModel::WingTip(Side));
 
-		bool bVisible = false;
-		for (const FTrailPoint& P : Pts) bVisible |= P.Strength > 0.01f;
-		if (!bVisible || Pts.Num() < 2)
+		// neue Teilchen entlang der Strecke seit dem letzten Frame verteilen, sonst entstehen Lücken
+		const FVector PrevTip = LastTip[s].IsNearlyZero() ? Tip : LastTip[s];
+		LastTip[s] = Tip;
+		TrailSpawnAcc[s] += Dt * 320.f * TrailStrength;
+		const int32 NewCount = FMath::Min(FMath::FloorToInt32(TrailSpawnAcc[s]), 40);
+		TrailSpawnAcc[s] -= NewCount;
+		for (int32 k = 0; k < NewCount; ++k)
+		{
+			const float T = (k + FMath::FRand()) / FMath::Max(NewCount, 1);
+			FTrailParticle P;
+			P.Origin = FMath::Lerp(PrevTip, Tip, T) + FMath::VRand() * 0.8f;
+			P.Axis = Fwd;
+			P.Phase = FMath::FRand() * UE_TWO_PI;
+			P.Born = TrailClock - (1.f - T) * Dt;
+			P.Life = FMath::FRandRange(0.45f, 1.0f);
+			P.Size = FMath::FRandRange(0.6f, 1.6f);
+			P.Radius = FMath::FRandRange(0.5f, 3.f);
+			P.Alpha = TrailStrength * FMath::FRandRange(0.5f, 1.f);
+			P.Spin = Side * FMath::FRandRange(4.f, 9.f);
+			Ps.Add(P);
+		}
+		Ps.RemoveAll([this](const FTrailParticle& P) { return TrailClock - P.Born > P.Life; });
+		if (Ps.Num() > 900) Ps.RemoveAt(0, Ps.Num() - 900);
+
+		if (Ps.Num() == 0)
 		{
 			if (Mesh->GetNumSections() > 0) Mesh->ClearAllMeshSections();
 			continue;
 		}
-		TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FColor> C;
-		for (int32 k = 0; k < Pts.Num(); ++k)
+		constexpr int32 Rim = 6;
+		TArray<FVector> V; TArray<int32> Tr; TArray<FVector> N; TArray<FColor> C;
+		V.Reserve(Ps.Num() * (Rim + 1)); C.Reserve(V.Max()); N.Reserve(V.Max()); Tr.Reserve(Ps.Num() * Rim * 3);
+		for (const FTrailParticle& P : Ps)
 		{
-			const FTrailPoint& P = Pts[k];
-			const float Age = FMath::Clamp((TrailClock - P.Born) / Life, 0.f, 1.f);
-			const float HalfW = 0.6f + Age * 5.f;                      // Wirbel weitet sich auf
-			const float Alpha = P.Strength * FMath::Square(1.f - Age) * FMath::Min(1.f, k * 0.5f);
-			const FColor Col(255, 255, 255, static_cast<uint8>(FMath::Clamp(Alpha, 0.f, 1.f) * 255.f));
-			V.Add(P.Pos - P.Span * HalfW); V.Add(P.Pos + P.Span * HalfW);
-			const FVector Up = FVector::CrossProduct(P.Span, (k + 1 < Pts.Num() ? Pts[k + 1].Pos : P.Pos) - P.Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
-			N.Add(Up); N.Add(Up);
-			C.Add(Col); C.Add(Col);
-			if (k > 0)
+			const float Age = (TrailClock - P.Born) / P.Life;
+			// Spirale um die Wirbelachse, Radius wächst mit dem Alter
+			const FVector Perp = FVector::CrossProduct(P.Axis, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+			const FVector Up = FVector::CrossProduct(Perp, P.Axis);
+			const float Ang = P.Phase + Age * P.Spin;
+			const FVector Pos = P.Origin + (Perp * FMath::Cos(Ang) + Up * FMath::Sin(Ang)) * (P.Radius + Age * 9.f)
+				+ FVector(0, 0, -Age * 6.f);   // Wirbel sinken leicht ab
+			const float Size = P.Size * (1.f + Age * 4.f);
+			const float A = P.Alpha * FMath::Min(1.f, Age * 12.f) * FMath::Pow(1.f - Age, 1.6f);
+			const uint8 A8 = static_cast<uint8>(FMath::Clamp(A, 0.f, 1.f) * 255.f);
+			if (A8 < 2) continue;
+
+			const FVector ToCam = (CamPos - Pos).GetSafeNormal();
+			const FVector Rx = FVector::CrossProduct(ToCam, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+			const FVector Ry = FVector::CrossProduct(Rx, ToCam);
+			const int32 Base = V.Add(Pos);
+			C.Add(FColor(255, 252, 245, A8)); N.Add(ToCam);
+			for (int32 r = 0; r < Rim; ++r)
 			{
-				const int32 A = (k - 1) * 2;
-				T.Append({ A, A + 1, A + 3, A, A + 3, A + 2 });
+				const float Q = r * UE_TWO_PI / Rim;
+				V.Add(Pos + (Rx * FMath::Cos(Q) + Ry * FMath::Sin(Q)) * Size);
+				C.Add(FColor(255, 252, 245, 0)); N.Add(ToCam);
+				Tr.Append({ Base, Base + 1 + r, Base + 1 + (r + 1) % Rim });
 			}
 		}
+		if (V.Num() == 0)
+		{
+			if (Mesh->GetNumSections() > 0) Mesh->ClearAllMeshSections();
+			continue;
+		}
 		TArray<FVector2D> UV; UV.Init(FVector2D::ZeroVector, V.Num());
-		Mesh->CreateMeshSection(0, V, T, N, UV, C, TArray<FProcMeshTangent>(), false);
+		Mesh->CreateMeshSection(0, V, Tr, N, UV, C, TArray<FProcMeshTangent>(), false);
 		Mesh->SetMaterial(0, TrailMat);
 	}
 }
@@ -505,6 +888,11 @@ void AFarwingBirdPawn::Tick(float DeltaSeconds)
 	DrawHud(In);
 }
 
+void AFarwingBirdPawn::PlayCry()
+{
+	if (Audio) Audio->Cry();
+}
+
 void AFarwingBirdPawn::UpdateAudio()
 {
 	if (!Audio) return;
@@ -512,7 +900,7 @@ void AFarwingBirdPawn::UpdateAudio()
 	Audio->SetFlightState(Speed, Roll, Climb, WindSpeed, Gustiness, bGrounded, Set.Volume, Set.bVario);
 	// ein Wusch je Flügelschlag
 	const int32 Cycle = FMath::FloorToInt32(FlapPhase / UE_TWO_PI);
-	if (Cycle != LastFlapCycle && FlapAmt > 0.15f && !bGrounded) Audio->Flap(FlapAmt);
+	if (Cycle != LastFlapCycle && FlapAmt > 0.15f && (!bGrounded || TakeoffHops >= 0 || LandingT > 0.f)) Audio->Flap(FlapAmt);
 	LastFlapCycle = Cycle;
 }
 

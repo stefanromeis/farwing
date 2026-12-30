@@ -11,6 +11,8 @@ class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
+class UPoseableMeshComponent;
+class UMorphTarget;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UFarwingTrackerReceiver;
@@ -119,6 +121,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Farwing")
 	void ResetFlight();
 	void FaceSun();
+	float StandHeightCm() const;
+	// am Boden
+	static constexpr float HipX = 1.f, HipZ = -4.5f;   // Hüfte im Körper (cm)
+	static constexpr float StandPitch = 0.3f;          // Körper aufgerichtet (rad)
+	static constexpr float WalkMaxCmS = 110.f;
+	float WalkSpeed = 0.f, WalkPhase = 0.f, GroundBlend = 0.f;
 	void UpdateAudio();
 	int32 LastFlapCycle = 0;
 
@@ -129,6 +137,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetUpdraftMS() const { return Updraft; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetWindSpeedMS() const { return WindSpeed; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetTuck() const { return Tuck; }
+	/** Falkenruf abspielen (Taste F, nach einem Fang) */
+	void PlayCry();
+	/** Fressen am Boden (vom Beute-Akteur gesetzt): Falke beugt sich vor, rupft, schirmt die Beute mit den Flügeln ab */
+	void SetEating(bool bOn) { bEating = bOn; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeadingDeg() const;
 	UFUNCTION(BlueprintPure, Category = "Farwing") double GetSimTime() const { return SimTime; }
 	/** Aktueller Wind samt Böen (m/s) */
@@ -158,6 +170,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> TailProc;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> WingL;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> WingR;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USceneComponent> HipL;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USceneComponent> HipR;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> LegL;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> LegR;
+	/** Blender-Falke (/Game/Farwing/Falcon/SK_Falcon, Scripts/import_falcon.py); fehlt er, fliegt der prozedurale Falke */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UPoseableMeshComponent> FalconMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Komponenten") TObjectPtr<UFarwingTrackerReceiver> Tracker;
@@ -174,14 +192,39 @@ private:
 	void DrawHud(const FFarwingFlightInput& In) const;
 
 	void BuildProceduralBird();
+	bool SetupFalconMesh();
+	void UpdateFalconPose(float Dt, float VisPitchDeg, float Swing, float Spread);
+
+	bool bFalconMesh = false;
+	FQuat FalconFix = FQuat::Identity;          // Komponentenraum des Skelettmeshes → Vogelraum (X vorn, Y rechts, Z oben)
+	TMap<FName, FQuat> FalconRefCS;             // Ruhelage der Knochen im Komponentenraum
+	UPROPERTY(Transient) TObjectPtr<UMorphTarget> FoldMorph;
+	int32 FoldMorphIdx = INDEX_NONE;
+	float LandBlend = 0.f;
+	// Absprung: Ducken, ein kleiner und ein großer Hüpfer mit Flügelschlägen, dann frei
+	float LiftOffAssist = 0.f;                  // klingt nach dem Abheben aus: weniger Strömungsabriss, bis Fahrt aufgebaut ist
+	float CamGroundBlend = 0.f;                 // Kamera folgt dem Wechsel Boden ↔ Flug langsamer als der Körper
+	// Landung: Abfangen über dem Boden (Nase hoch, Bremsschläge, Schwanz gefächert), dann Aufsetzen und Auslaufen
+	float Flare = 0.f;
+	float LandingT = 0.f, RollSpeed = 0.f;
+	// Ruhe- und Fressbewegungen am Boden
+	bool bEating = false;
+	float PoseTime = 0.f, EatBlend = 0.f, RestBlend = 0.f;
+	float LookT = 0.f, LookYawT = 0.f, LookPitchT = 0.f, LookYaw = 0.f, LookPitch = 0.f;   // Kopf ruckartig umschauen
+	float RouseT = 12.f, RouseAge = 99.f;     // Gefieder schütteln
+	float EatHead = 0.f;
+	int32 TakeoffHops = -1;                     // -1 = kein Start; sonst Zahl der begonnenen Hüpfer
+	float HopZ = 0.f, HopVz = 0.f, Crouch = 0.f, CrouchT = 0.f, HopSpeed = 0.f;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BirdMats;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> TrailMat;
 	UPROPERTY(VisibleAnywhere, Category = "Komponenten") TObjectPtr<UProceduralMeshComponent> Trails[2];
 
-	struct FTrailPoint { FVector Pos; FVector Span; float Born; float Strength; };
-	TArray<FTrailPoint> TrailPoints[2];
-	float TrailStrength = 0.f, TrailClock = 0.f, LastTrailSample = -1.f;
+	struct FTrailParticle { FVector Origin, Axis; float Phase, Born, Life, Size, Radius, Alpha, Spin; };
+	TArray<FTrailParticle> TrailParticles[2];
+	FVector LastTip[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	float TrailSpawnAcc[2] = { 0.f, 0.f };
+	float TrailStrength = 0.f, TrailClock = 0.f;
 	UPROPERTY(Transient) mutable TObjectPtr<AFarwingWater> Water;
 
 	// Zustand. Winkel in Radiant, Geschwindigkeiten in m/s, Position in cm (Unreal-Einheiten)

@@ -31,6 +31,7 @@ namespace FarwingBirdModel
 
 		static FPalette Falcon();
 		static FPalette Buzzard();
+		static FPalette Dove();
 
 		FLinearColor Slot(ESlot S) const;
 	};
@@ -42,6 +43,10 @@ namespace FarwingBirdModel
 
 	/** Schwanzfächer, Ansatz im Ursprung, nach −X */
 	void BuildTail(UProceduralMeshComponent* Mesh, const FPalette& Pal);
+
+	/** Bein mit Fuß, Hüfte im Ursprung, Fuß bei Z = −LegLength (nur am Boden sichtbar) */
+	constexpr float LegLength = 7.5f;
+	void BuildLeg(UProceduralMeshComponent* Mesh, const FPalette& Pal);
 
 	/** Flügelspitze in Flügel-Koordinaten (für Strömungslinien) */
 	FVector WingTip(float Side);

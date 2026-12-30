@@ -36,9 +36,9 @@ struct FFarwingFlightParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aerodynamik")
 	float StallSpeed = 9.5f;
 
-	/** Luftwiderstand mit ausgebreiteten Flügeln. 0,0042 ergibt eine Gleitzahl von etwa 11 */
+	/** Luftwiderstand mit ausgebreiteten Flügeln. 0,0026 → Gleiten ohne Eingabe mit ~50 km/h */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aerodynamik")
-	float DragSpread = 0.0042f;
+	float DragSpread = 0.0026f;
 
 	/** Luftwiderstand mit angelegten Flügeln (bestimmt die Sturzflug-Endgeschwindigkeit) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aerodynamik")
@@ -50,11 +50,11 @@ struct FFarwingFlightParams
 
 	/** Vortrieb beim Flügelschlag (m/s²) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flügelschlag")
-	float FlapThrust = 9.f;
+	float FlapThrust = 13.f;
 
 	/** Ab dieser Geschwindigkeit bringt Schlagen keinen Vortrieb mehr (m/s) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flügelschlag")
-	float FlapSpeedLimit = 34.f;
+	float FlapSpeedLimit = 48.f;
 
 	/** Direkter Auftrieb beim Schlagen (m/s) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flügelschlag")

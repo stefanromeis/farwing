@@ -111,7 +111,7 @@ int32 UFarwingFlightAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 	{
 		SeenFlaps = F;
 		FlapTime = 0.f;
-		FlapAmp = 0.35f + 0.5f * FlapStrength.load();
+		FlapAmp = 0.1f + 0.16f * FlapStrength.load();        // leises Wusch, liegt unter dem Fahrtwind
 		FlapHz = 650.f + static_cast<float>(NFlap.Seed % 300u);
 	}
 	FFlap.Set(FlapHz, 0.9f, Rate);

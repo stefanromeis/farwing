@@ -58,6 +58,24 @@ Dann im Editor `unreal/Farwing/Scripts/build_dunes.py` ausführen → Map `/Game
 
 **Seen und Flüsse:** Der Generator schreibt zusätzlich `SourceArt/Terrain/water.r16` (Wasserspiegel auf einem 8-m-Raster). Im Spiel baut `AFarwingWater` daraus die Wasserflächen auf; das Material `M_Water` legt das Build-Skript an. Über Wasser misst der Falke seine Höhe zur Wasserfläche.
 
+## Falke aus Blender
+
+Der Spielvogel ist ein in Blender per Skript gebauter Wanderfalke: Federkarten, gemalter Kopf, 17 Knochen, Morph Target `Fold` (Flügel am Boden angelegt), eingebackene Verschattung.
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/build_falcon.py -- --render stand
+```
+
+Schreibt `SourceArt/Falcon/` (FBX, Texturen, `falcon.blend`, Testbilder `render_*.png`; ohne `--render` nur das Modell, ~5 s). Danach im Editor `unreal/Farwing/Scripts/import_falcon.py` ausführen → `/Game/Farwing/Falcon/SK_Falcon` mit Materialien. Beim nächsten Play nutzt der Falke das Modell; Flügelschlag, Anlegen im Sturzflug, Schwanzfächer, Kopf, Beine und Laufen steuert `AFarwingBirdPawn` über die Knochen. Fehlt `SK_Falcon`, fliegt der prozedurale Falke.
+
+## Jagd
+
+Taubenschwärme (`AFarwingPrey`, legt der Spielmodus an) ziehen 350–900 m um den Falken herum. Am Kompass zeigt ein oranges ▼ den nächsten Schwarm im Umkreis von 600 m, mit Entfernung und Höhenunterschied.
+
+- Kommt der Falke näher als ~50 m (im Sturzflug schon ab ~80 m), fliehen die Tauben: sie werden schneller, gehen tief und schlagen Haken. Auf langer Flucht werden sie müde.
+- Wer bis auf ~3,5 m an eine Taube (im schnellen Sturz bis ~5 m) herankommt, hat sie geschlagen. Am meisten bringt der Sturzflug von oben, die Meldung zeigt das Tempo.
+- Die Beute hängt in den Fängen, bis der Falke landet. Am Boden frisst er sie in 4 s, das stillt Hunger. Die Hungeranzeige oben links füllt sich in 12 Minuten.
+
 ## Im Spiel
 
 Play drücken (Unreal öffnet beim Start die Map `Dunes`; die Wüste mit Bergen liegt unter Maps → Desert). Der Falke startet 150 m über dem Startpunkt.
@@ -67,6 +85,7 @@ Play drücken (Unreal öffnet beim Start die Map `Dunes`; die Wüste mit Bergen 
 | Kopf neigen / W S | steigen, sinken |
 | Kopf drehen / A D | Kurve fliegen |
 | Leertaste | Flügelschlag (am Boden: starten) |
+| am Boden: W S / A D | laufen / drehen |
 | Shift | Sturzflug |
 | Q E | umschauen |
 | R | Neustart |

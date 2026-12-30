@@ -20,6 +20,22 @@ namespace FarwingBirdModel
 		return P;
 	}
 
+	FPalette FPalette::Dove()
+	{
+		FPalette P;
+		P.Back = FLinearColor(0.36f, 0.38f, 0.43f);        // hell taubengrau – hebt sich vom Sand und vom Himmel ab
+		P.BackDark = FLinearColor(0.06f, 0.06f, 0.07f);    // dunkle Flügelbinden und Spitzen
+		P.Belly = FLinearColor(0.62f, 0.63f, 0.66f);       // helle Unterseite blitzt beim Flügelschlag
+		P.Bars = FLinearColor(0.08f, 0.08f, 0.09f);
+		P.Hood = FLinearColor(0.07f, 0.09f, 0.09f);        // Hals mit grünlichem Schimmer
+		P.Cheek = FLinearColor(0.12f, 0.14f, 0.15f);
+		P.Beak = FLinearColor(0.10f, 0.08f, 0.08f);
+		P.BeakTip = FLinearColor(0.35f, 0.30f, 0.28f);
+		P.Barring = 0.f;
+		P.bMalarStripe = false;
+		return P;
+	}
+
 	FPalette FPalette::Buzzard()
 	{
 		FPalette P;
@@ -424,4 +440,47 @@ void FarwingBirdModel::BuildTail(UProceduralMeshComponent* Mesh, const FPalette&
 	Mesh->ClearAllMeshSections();
 	Upper.Emit(Mesh, 0);
 	Lower.Emit(Mesh, 1);
+}
+
+void FarwingBirdModel::BuildLeg(UProceduralMeshComponent* Mesh, const FPalette& Pal)
+{
+	// Bein im Hüft-Koordinatensystem: Hüfte im Ursprung, Fuß bei Z = −LegLength.
+	// Befiederte „Hosen“, gelber Lauf, drei Zehen nach vorn, eine nach hinten, dunkle Krallen.
+	FPart Part;
+	auto Tube = [&Part](const FVector& A, const FVector& B, float RA, float RB, const FLinearColor& CA, const FLinearColor& CB, int32 Seg = 8)
+	{
+		const FVector Dir = (B - A).GetSafeNormal();
+		const FVector U = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) > 0.9f ? FVector::ForwardVector : FVector::UpVector).GetSafeNormal();
+		const FVector W = FVector::CrossProduct(Dir, U);
+		const int32 Base = Part.V.Num();
+		for (int32 r = 0; r < 2; ++r)
+		{
+			for (int32 j = 0; j <= Seg; ++j)
+			{
+				const float Q = j * UE_TWO_PI / Seg;
+				const FVector Off = (U * FMath::Cos(Q) + W * FMath::Sin(Q)) * (r == 0 ? RA : RB);
+				Part.Add((r == 0 ? A : B) + Off, r == 0 ? CA : CB);
+			}
+		}
+		for (int32 j = 0; j < Seg; ++j) Part.Quad(Base + j, Base + Seg + 1 + j, Base + Seg + 2 + j, Base + j + 1);
+		// Kappe am Ende
+		const int32 Tip = Part.Add(B + Dir * RB * 0.6f, CB);
+		for (int32 j = 0; j < Seg; ++j) Part.T.Append({ Base + Seg + 1 + j, Tip, Base + Seg + 2 + j });
+	};
+	const FLinearColor Yellow(0.80f, 0.62f, 0.12f), YellowDark(0.55f, 0.40f, 0.08f), Claw(0.03f, 0.03f, 0.03f);
+	const FLinearColor Thigh = Mix(Pal.Belly, Pal.Bars, 0.35f);
+	Tube(FVector(0, 0, 0.5f), FVector(0.3f, 0, -2.8f), 1.7f, 1.0f, Pal.Belly, Thigh, 10);   // befiederter Oberschenkel
+	Tube(FVector(0.3f, 0, -2.6f), FVector(0.2f, 0, -LegLength + 0.4f), 0.55f, 0.5f, Yellow, Yellow);
+	const FVector Foot(0.2f, 0, -LegLength + 0.35f);
+	struct FToe { float YawDeg, Len; };
+	const FToe Toes[] = { { -28.f, 2.9f }, { 0.f, 3.6f }, { 26.f, 2.7f }, { 180.f, 1.9f } };
+	for (const FToe& T : Toes)
+	{
+		const FVector D = FRotator(0.f, T.YawDeg, 0.f).Vector();
+		const FVector End = Foot + D * T.Len + FVector(0, 0, -0.15f);
+		Tube(Foot, End, 0.42f, 0.3f, Yellow, YellowDark, 6);
+		Tube(End, End + D * 0.7f + FVector(0, 0, -0.45f), 0.26f, 0.05f, Claw, Claw, 5);   // Kralle
+	}
+	Mesh->ClearAllMeshSections();
+	Part.Emit(Mesh, 0);
 }

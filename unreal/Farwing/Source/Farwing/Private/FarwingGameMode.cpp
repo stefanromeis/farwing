@@ -4,6 +4,7 @@
 #include "FarwingHUD.h"
 #include "FarwingWater.h"
 #include "FarwingSoarers.h"
+#include "FarwingPrey.h"
 #include "FarwingVegetation.h"
 #include "FarwingSettings.h"
 
@@ -35,6 +36,10 @@ void AFarwingGameMode::BeginPlay()
 	if (TActorIterator<AFarwingSoarers> B(GetWorld()); !B)
 	{
 		GetWorld()->SpawnActor<AFarwingSoarers>();
+	}
+	if (TActorIterator<AFarwingPrey> Pr(GetWorld()); !Pr)
+	{
+		GetWorld()->SpawnActor<AFarwingPrey>();
 	}
 	// Dünen-Map (build_dunes.py): eigene Wasserdaten, keine Pflanzen
 	const bool bDunes = GetWorld()->GetMapName().Contains(TEXT("Dunes"));

@@ -1,4 +1,5 @@
 #include "FarwingHUD.h"
+#include "FarwingPrey.h"
 #include "FarwingBirdPawn.h"
 #include "FarwingEnvironment.h"
 #include "FarwingSettings.h"
@@ -64,6 +65,10 @@ void AFarwingHUD::DrawHUD()
 	{
 		if (TActorIterator<AFarwingEnvironment> It(GetWorld()); It) Env = *It;
 	}
+	if (!Prey)
+	{
+		if (TActorIterator<AFarwingPrey> It(GetWorld()); It) Prey = *It;
+	}
 
 	HandleMenuInput();
 	const AFarwingBirdPawn* Bird = Cast<AFarwingBirdPawn>(GetOwningPawn());
@@ -79,6 +84,7 @@ void AFarwingHUD::DrawHUD()
 		DrawFlightPanel(Bird);
 		DrawTopInfo(Bird);
 	}
+	DrawHunt(Bird);
 	DrawStatus(Bird);
 	if (Bird->IsHelpVisible()) DrawHelp();
 }
@@ -164,12 +170,99 @@ void AFarwingHUD::DrawTopInfo(const AFarwingBirdPawn* Bird)
 	}
 }
 
+void AFarwingHUD::Bracket(float X, float Y, float R, const FLinearColor& Color)
+{
+	// vier Eckwinkel um einen Punkt
+	const float L = R * 0.45f, T = FMath::Max(1.5f * U, 1.f);
+	for (int32 sx = -1; sx <= 1; sx += 2)
+		for (int32 sy = -1; sy <= 1; sy += 2)
+		{
+			const float Cx = X + sx * R, Cy = Y + sy * R;
+			Box(sx < 0 ? Cx : Cx - L, Cy - T * 0.5f, L, T, Color);
+			Box(Cx - T * 0.5f, sy < 0 ? Cy : Cy - L, T, L, Color);
+		}
+}
+
+void AFarwingHUD::DrawHunt(const AFarwingBirdPawn* Bird)
+{
+	if (!Prey) return;
+	const FLinearColor Warm(1.f, 0.62f, 0.25f, 1.f);
+	// Zielmarken im Bild: Falkenaugen sehen Tauben auf große Entfernung – hier hilft ein Punkt je Taube,
+	// die nächste bekommt einen Rahmen, der sich beim Näherkommen zusammenzieht
+	if (FFarwingSettings::Get().bShowHud && !Prey->IsCarrying() && !Bird->IsGrounded())
+	{
+		TArray<FVector> Pts;
+		Prey->GetVisibleBirds(Bird->GetActorLocation(), 600.f, Pts);
+		int32 Nearest = INDEX_NONE; float NearD = 1e12f;
+		for (int32 i = 0; i < Pts.Num(); ++i)
+		{
+			const float D = FVector::DistSquared(Pts[i], Bird->GetActorLocation());
+			if (D < NearD) { NearD = D; Nearest = i; }
+		}
+		for (int32 i = 0; i < Pts.Num(); ++i)
+		{
+			const FVector S = Project(Pts[i]);
+			if (S.Z <= 0.f || S.X < 0.f || S.Y < 0.f || S.X > Canvas->ClipX || S.Y > Canvas->ClipY) continue;
+			const float DM = FMath::Sqrt(FVector::DistSquared(Pts[i], Bird->GetActorLocation())) / 100.f;
+			FLinearColor C = Warm; C.A = FMath::GetMappedRangeValueClamped(FVector2D(600.f, 150.f), FVector2D(0.45f, 0.9f), DM);
+			if (DM > 12.f) Box(S.X - 2.f * U, S.Y - 2.f * U, 4.f * U, 4.f * U, C);
+			if (i == Nearest && DM < 250.f)
+			{
+				const float R = FMath::GetMappedRangeValueClamped(FVector2D(250.f, 5.f), FVector2D(34.f, 14.f), DM) * U;
+				FLinearColor Cb = Warm; Cb.A = DM < 30.f ? 1.f : 0.75f;
+				Bracket(S.X, S.Y, R, Cb);
+				Text(FString::Printf(TEXT("%.0f m"), DM), S.X, S.Y + R + 4.f * U, 12.f, Cb, 0.5f);
+			}
+		}
+	}
+	// Hunger und Beute oben links, unter dem Steuerungsmodus
+	if (bShowFlightData && FFarwingSettings::Get().bShowHud)
+	{
+		const float X = 36.f * U, Y = 58.f * U, W = 140.f * U;
+		const float Hu = Prey->GetHunger();
+		Text(TEXT("HUNGER"), X, Y, 13.f, Dim);
+		Box(X + 70.f * U, Y + 4.f * U, W, 8.f * U, FLinearColor(1.f, 1.f, 1.f, 0.12f));
+		Box(X + 70.f * U, Y + 4.f * U, W * Hu, 8.f * U, Hu > 0.8f ? Down : Warm);
+		Text(FString::Printf(TEXT("BEUTE  %d"), Prey->GetCatches()), X, Y + 20.f * U, 13.f, Dim);
+
+		// Schwarm-Hinweis am Kompass
+		FVector At; bool bFlee = false;
+		if (Prey->GetNearestFlock(Bird->GetActorLocation(), At, bFlee) && !Prey->IsCarrying())
+		{
+			const float Cx = Canvas->ClipX * 0.5f, Cy = 34.f * U, HalfW = 300.f * U, Span = 70.f;
+			const FVector To = At - Bird->GetActorLocation();
+			const float Rel = WrapDeg(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)) - Bird->GetHeadingDeg());
+			const float Mx = Cx + FMath::Clamp(Rel, -Span, Span) * HalfW / Span;
+			const float DzM = To.Z / 100.f;
+			const FString Mark = FMath::Abs(Rel) > Span ? (Rel < 0.f ? TEXT("◀") : TEXT("▶")) : TEXT("▼");
+			Text(Mark, Mx, Cy - 26.f * U, 16.f, Warm, 0.5f, true);
+			Text(FString::Printf(TEXT("%s %.0f m, %.0f m %s"), bFlee ? TEXT("Tauben fliehen") : TEXT("Tauben"), To.Size() / 100.f,
+				FMath::Abs(DzM), DzM >= 0.f ? TEXT("höher") : TEXT("tiefer")), Mx, Cy - 44.f * U, 13.f, Warm, 0.5f);
+		}
+	}
+	// Fang- und Fressmeldung groß in der Mitte
+	float A = 0.f;
+	const FString M = Prey->GetMessage(A);
+	if (!M.IsEmpty())
+	{
+		FLinearColor C = Warm; C.A = A;
+		Text(M, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.3f, 34.f, C, 0.5f, true);
+	}
+}
+
 void AFarwingHUD::DrawStatus(const AFarwingBirdPawn* Bird)
 {
 	FString Msg;
 	FLinearColor C = Ink;
 	const FFarwingThermalSample T = Bird->GetThermal();
-	if (Bird->IsGrounded()) Msg = TEXT("Gelandet – Leertaste zum Starten");
+	if (Prey && Prey->IsCarrying())
+	{
+		if (Bird->IsGrounded()) Msg = FString::Printf(TEXT("Fressen … %.0f %%"), Prey->GetEatProgress() * 100.f);
+		else Msg = TEXT("Beute in den Fängen – lande zum Fressen");
+		C = FLinearColor(1.f, 0.62f, 0.25f, 1.f);
+	}
+	else if (Prey && Prey->GetHunger() > 0.85f && !Bird->IsGrounded()) { Msg = TEXT("Hungrig – such Tauben"); C = Down; }
+	else if (Bird->IsGrounded()) Msg = TEXT("Gelandet – W S laufen, A D drehen, Leertaste zum Starten");
 	else if (Bird->GetTuck() > 0.5f) Msg = TEXT("Sturzflug");
 	else if (T.LiftMS > 0.8f) { Msg = FString::Printf(TEXT("Thermik  +%.1f m/s – kreisen!"), T.LiftMS); C = ThermalBlue; }
 	else if (Bird->GetUpdraftMS() > 0.8f) Msg = TEXT("Hangaufwind");
