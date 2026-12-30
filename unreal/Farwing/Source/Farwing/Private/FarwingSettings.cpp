@@ -42,6 +42,9 @@ void FFarwingSettings::Save() const
 	F(TEXT("AutoWeather"), bAutoWeather ? 1.f : 0.f);
 	F(TEXT("Volume"), Volume);
 	F(TEXT("Vario"), bVario ? 1.f : 0.f);
+	F(TEXT("HuntAssist"), static_cast<float>(HuntAssist));
+	F(TEXT("PreyAgility"), PreyAgility);
+	F(TEXT("HungerMinutes"), HungerMinutes);
 	FFileHelper::SaveStringArrayToFile(Lines, *SettingsFile());
 }
 
@@ -74,6 +77,11 @@ void FFarwingSettings::Load()
 	Quality = FMath::Clamp(FMath::RoundToInt32(Q), 0, 3);
 	F(TEXT("DayLengthMinutes"), DayLengthMinutes);
 	B(TEXT("AutoWeather"), bAutoWeather);
+	float HA = static_cast<float>(HuntAssist);
+	F(TEXT("HuntAssist"), HA);
+	HuntAssist = FMath::Clamp(FMath::RoundToInt32(HA), 0, 2);
+	F(TEXT("PreyAgility"), PreyAgility);
+	F(TEXT("HungerMinutes"), HungerMinutes);
 	UE_LOG(LogFarwing, Log, TEXT("Einstellungen aus %s geladen"), *SettingsFile());
 }
 

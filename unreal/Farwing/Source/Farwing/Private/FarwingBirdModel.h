@@ -32,6 +32,7 @@ namespace FarwingBirdModel
 		static FPalette Falcon();
 		static FPalette Buzzard();
 		static FPalette Dove();
+		static FPalette Raven();
 
 		FLinearColor Slot(ESlot S) const;
 	};

@@ -22,6 +22,12 @@ public:
 	void SetFlightState(float SpeedMS, float RollRad, float ClimbMS, float WindMS, float Gustiness, bool bOnGround, float Volume, bool bVario);
 	void Flap(float Strength);
 	void Cry();
+	/** dumpfer Aufprall mit Federrascheln (Fang) */
+	void Impact();
+	/** Krähen eines Raben, Lautstärke nach Entfernung 0…1 */
+	void Raven(float Gain);
+	/** Betteln der Jungen im Horst, Lautstärke 0…1 */
+	void Chicks(float Gain);
 
 protected:
 	virtual bool Init(int32& SampleRate) override;
@@ -31,7 +37,8 @@ private:
 	// vom Spiel gesetzt
 	std::atomic<float> TSpeed{0.f}, TRoll{0.f}, TClimb{0.f}, TWind{0.f}, TGust{0.f}, TVolume{0.8f};
 	std::atomic<bool> TGround{false}, TVario{true};
-	std::atomic<int32> FlapCount{0}, CryCount{0};
+	std::atomic<int32> FlapCount{0}, CryCount{0}, ImpactCount{0}, RavenCount{0}, ChickCount{0};
+	std::atomic<float> RavenGainT{1.f}, ChickGainT{1.f};
 	std::atomic<float> FlapStrength{1.f};
 	std::atomic<int32> Heartbeat{0};
 
@@ -50,4 +57,8 @@ private:
 	float StaleTime = 0.f;
 	float FlapEnv = 1.f, FlapTime = 10.f, FlapAmp = 0.f, FlapHz = 800.f;
 	float CryTime = 10.f, CryPhase = 0.f;
+	int32 SeenImpacts = 0, SeenRavens = 0, SeenChicks = 0;
+	FPink NImpact, NRaven;
+	FSvf FImpact, FRustle, FRaven, FChick;
+	float ImpactTime = 10.f, RavenTime = 10.f, RavenPhase = 0.f, RavenGain = 0.f, ChickTime = 10.f, ChickPhase = 0.f, ChickGain = 0.f;
 };

@@ -1,5 +1,7 @@
 #include "FarwingHUD.h"
 #include "FarwingPrey.h"
+#include "FarwingNest.h"
+#include "FarwingChallenges.h"
 #include "FarwingBirdPawn.h"
 #include "FarwingEnvironment.h"
 #include "FarwingSettings.h"
@@ -69,10 +71,26 @@ void AFarwingHUD::DrawHUD()
 	{
 		if (TActorIterator<AFarwingPrey> It(GetWorld()); It) Prey = *It;
 	}
+	if (!Nest)
+	{
+		if (TActorIterator<AFarwingNest> It(GetWorld()); It) Nest = *It;
+	}
+	if (!Challenges)
+	{
+		if (TActorIterator<AFarwingChallenges> It(GetWorld()); It) Challenges = *It;
+	}
 
 	HandleMenuInput();
 	const AFarwingBirdPawn* Bird = Cast<AFarwingBirdPawn>(GetOwningPawn());
 	if (!Bird) return;
+	if (Bird->IsPhotoMode())
+	{
+		// Fotomodus: Bild frei, nur anfangs ein Hinweis
+		FLinearColor C = Ink; C.A = Bird->GetPhotoHintAlpha();
+		if (C.A > 0.f) Text(TEXT("Fotomodus – Maus/Pfeile drehen, W S Abstand, Q E Höhe, Enter Foto, P zurück"), Canvas->ClipX * 0.5f, Canvas->ClipY - 60.f * U, 18.f, C, 0.5f, true);
+		return;
+	}
+	if (PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::J)) bShowChallenges = !bShowChallenges;
 	if (bMenuOpen)
 	{
 		DrawMenu();
@@ -87,6 +105,7 @@ void AFarwingHUD::DrawHUD()
 	DrawHunt(Bird);
 	DrawStatus(Bird);
 	if (Bird->IsHelpVisible()) DrawHelp();
+	if (bShowChallenges) DrawChallenges();
 }
 
 void AFarwingHUD::DrawCompass(const AFarwingBirdPawn* Bird)
@@ -189,7 +208,8 @@ void AFarwingHUD::DrawHunt(const AFarwingBirdPawn* Bird)
 	const FLinearColor Warm(1.f, 0.62f, 0.25f, 1.f);
 	// Zielmarken im Bild: Falkenaugen sehen Tauben auf große Entfernung – hier hilft ein Punkt je Taube,
 	// die nächste bekommt einen Rahmen, der sich beim Näherkommen zusammenzieht
-	if (FFarwingSettings::Get().bShowHud && !Prey->IsCarrying() && !Bird->IsGrounded())
+	const int32 Assist = FFarwingSettings::Get().HuntAssist;
+	if (FFarwingSettings::Get().bShowHud && Assist >= 2 && !Prey->IsCarrying() && !Bird->IsGrounded())
 	{
 		TArray<FVector> Pts;
 		Prey->GetVisibleBirds(Bird->GetActorLocation(), 600.f, Pts);
@@ -224,10 +244,47 @@ void AFarwingHUD::DrawHunt(const AFarwingBirdPawn* Bird)
 		Box(X + 70.f * U, Y + 4.f * U, W, 8.f * U, FLinearColor(1.f, 1.f, 1.f, 0.12f));
 		Box(X + 70.f * U, Y + 4.f * U, W * Hu, 8.f * U, Hu > 0.8f ? Down : Warm);
 		Text(FString::Printf(TEXT("BEUTE  %d"), Prey->GetCatches()), X, Y + 20.f * U, 13.f, Dim);
+		if (Nest && Nest->IsReady())
+		{
+			if (Nest->HasChicks())
+			{
+				const float Ch = Nest->GetChickHunger();
+				Text(TEXT("JUNGE"), X, Y + 40.f * U, 13.f, Dim);
+				Box(X + 70.f * U, Y + 44.f * U, W, 8.f * U, FLinearColor(1.f, 1.f, 1.f, 0.12f));
+				Box(X + 70.f * U, Y + 44.f * U, W * Ch, 8.f * U, Ch > 0.8f ? Down : FLinearColor(0.95f, 0.9f, 0.75f, 1.f));
+				Text(FString::Printf(TEXT("%d/%d"), Nest->GetFeedings(), Nest->FeedingsToFledge), X + 78.f * U + W, Y + 40.f * U, 13.f, Dim);
+			}
+			else Text(TEXT("HORST  leer – neues Gelege folgt"), X, Y + 40.f * U, 13.f, Dim);
+			// Horst am Kompass (im Kompassband oben, hell)
+			const float DistM = FVector::Dist(Nest->GetNestCm(), Bird->GetActorLocation()) / 100.f;
+			if (Assist >= 1 && DistM > 30.f)
+			{
+				CompassMark(Bird, Nest->GetNestCm(), FString::Printf(TEXT("Horst %.0f m"), DistM), FLinearColor(0.95f, 0.92f, 0.8f, 1.f), false);
+			}
+		}
+		if (Challenges)
+		{
+			FVector R;
+			if (Challenges->GetNextRingCm(R))
+			{
+				const float DistM = FVector::Dist(R, Bird->GetActorLocation()) / 100.f;
+				if (Challenges->IsCourseRunning() || DistM < 1200.f)
+				{
+					CompassMark(Bird, R, FString::Printf(TEXT("Ring %d/%d  %.0f m"), Challenges->GetNextRing() + 1, Challenges->GetRingCount(), DistM), FLinearColor(1.f, 0.85f, 0.3f, 1.f), false);
+				}
+			}
+			if (Challenges->IsCourseRunning())
+			{
+				const float T = Challenges->GetCourseTime();
+				Text(FString::Printf(TEXT("Ringflug  %d/%d   %d:%04.1f%s"), Challenges->GetNextRing(), Challenges->GetRingCount(), FMath::FloorToInt32(T / 60.f), FMath::Fmod(T, 60.f),
+					Challenges->GetBestTime() > 0.f ? *FString::Printf(TEXT("   Bestzeit %.1f s"), Challenges->GetBestTime()) : TEXT("")),
+					Canvas->ClipX * 0.5f, 150.f * U, 20.f, FLinearColor(1.f, 0.85f, 0.3f, 1.f), 0.5f, true);
+			}
+		}
 
 		// Schwarm-Hinweis am Kompass
 		FVector At; bool bFlee = false;
-		if (Prey->GetNearestFlock(Bird->GetActorLocation(), At, bFlee) && !Prey->IsCarrying())
+		if (Assist >= 1 && Prey->GetNearestFlock(Bird->GetActorLocation(), At, bFlee) && !Prey->IsCarrying())
 		{
 			const float Cx = Canvas->ClipX * 0.5f, Cy = 34.f * U, HalfW = 300.f * U, Span = 70.f;
 			const FVector To = At - Bird->GetActorLocation();
@@ -248,6 +305,45 @@ void AFarwingHUD::DrawHunt(const AFarwingBirdPawn* Bird)
 		FLinearColor C = Warm; C.A = A;
 		Text(M, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.3f, 34.f, C, 0.5f, true);
 	}
+	if (Challenges)
+	{
+		const FString Tst = Challenges->GetToast(A);
+		if (!Tst.IsEmpty())
+		{
+			FLinearColor C(1.f, 0.85f, 0.3f, A);
+			Text(Tst, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.22f, 24.f, C, 0.5f, true);
+		}
+	}
+}
+
+void AFarwingHUD::CompassMark(const AFarwingBirdPawn* Bird, const FVector& At, const FString& Label, const FLinearColor& C, bool bAbove)
+{
+	const float Cx = Canvas->ClipX * 0.5f, Cy = 34.f * U, HalfW = 300.f * U, Span = 70.f;
+	const FVector To = At - Bird->GetActorLocation();
+	const float Rel = WrapDeg(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)) - Bird->GetHeadingDeg());
+	const float Mx = Cx + FMath::Clamp(Rel, -Span, Span) * HalfW / Span;
+	const FString Mark = FMath::Abs(Rel) > Span ? (Rel < 0.f ? TEXT("◀") : TEXT("▶")) : TEXT("◆");
+	Text(Mark, Mx, Cy + 2.f * U, 12.f, C, 0.5f, true);
+	Text(Label, Mx, Cy + 86.f * U, 12.f, C, 0.5f);
+}
+
+void AFarwingHUD::DrawChallenges()
+{
+	if (!Challenges) return;
+	const TArray<AFarwingChallenges::FEntry>& E = Challenges->GetEntries();
+	const float W = 620.f * U, LineH = 34.f * U;
+	const float H = (E.Num() + 1) * LineH + 40.f * U;
+	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY * 0.5f - H * 0.5f;
+	Box(X, Y, W, H, Panel);
+	Text(FString::Printf(TEXT("HERAUSFORDERUNGEN  %d/%d"), Challenges->NumDone(), E.Num()), X + W * 0.5f, Y + 14.f * U, 22.f, Ink, 0.5f, true);
+	for (int32 i = 0; i < E.Num(); ++i)
+	{
+		const float Ly = Y + 30.f * U + (i + 1) * LineH;
+		const FLinearColor C = E[i].bDone ? Up : Ink;
+		Text(E[i].bDone ? TEXT("●") : TEXT("○"), X + 24.f * U, Ly, 18.f, C, 0.f, true);
+		Text(E[i].Title, X + 54.f * U, Ly, 17.f, C, 0.f, E[i].bDone);
+		Text(E[i].Hint, X + W - 24.f * U, Ly + 3.f * U, 13.f, Dim, 1.f);
+	}
 }
 
 void AFarwingHUD::DrawStatus(const AFarwingBirdPawn* Bird)
@@ -255,14 +351,19 @@ void AFarwingHUD::DrawStatus(const AFarwingBirdPawn* Bird)
 	FString Msg;
 	FLinearColor C = Ink;
 	const FFarwingThermalSample T = Bird->GetThermal();
-	if (Prey && Prey->IsCarrying())
+	if (Prey && Prey->IsRavenChase()) { Msg = TEXT("Raben! Schneller fliegen, um sie abzuschütteln"); C = Down; }
+	else if (Prey && Prey->IsCarrying())
 	{
 		if (Bird->IsGrounded()) Msg = FString::Printf(TEXT("Fressen … %.0f %%"), Prey->GetEatProgress() * 100.f);
+		else if (Nest && Nest->HasChicks()) Msg = TEXT("Beute in den Fängen – zum Horst bringen oder landen und fressen");
 		else Msg = TEXT("Beute in den Fängen – lande zum Fressen");
 		C = FLinearColor(1.f, 0.62f, 0.25f, 1.f);
 	}
+	else if (Bird->IsGrounded() && Bird->GetTakeoffGesture() > 0.f) Msg = FString::Printf(TEXT("Startgeste … %.0f %%"), FMath::Min(Bird->GetTakeoffGesture(), 1.f) * 100.f);
 	else if (Prey && Prey->GetHunger() > 0.85f && !Bird->IsGrounded()) { Msg = TEXT("Hungrig – such Tauben"); C = Down; }
-	else if (Bird->IsGrounded()) Msg = TEXT("Gelandet – W S laufen, A D drehen, Leertaste zum Starten");
+	else if (Bird->IsGrounded()) Msg = Bird->IsTrackerConnected()
+		? TEXT("Gelandet – Mund öffnen oder Kopf 1 s in den Nacken legen zum Starten")
+		: TEXT("Gelandet – W S laufen, A D drehen, Leertaste zum Starten");
 	else if (Bird->GetTuck() > 0.5f) Msg = TEXT("Sturzflug");
 	else if (T.LiftMS > 0.8f) { Msg = FString::Printf(TEXT("Thermik  +%.1f m/s – kreisen!"), T.LiftMS); C = ThermalBlue; }
 	else if (Bird->GetUpdraftMS() > 0.8f) Msg = TEXT("Hangaufwind");
@@ -279,7 +380,9 @@ void AFarwingHUD::DrawHelp()
 		TEXT("Q E – umschauen     R – Neustart     Tab – Steuerung"),
 		TEXT("[ ] – Uhrzeit     T – Zeitraffer     G – Wetter"),
 		TEXT("Thermik (blauer Pfeil) – darin kreisen, um Höhe zu gewinnen"),
+		TEXT("Jagd: Tauben (orange) schlagen, Beute zum Horst (◆) bringen"),
 		TEXT("F – Falkenruf     M – Einstellungen     H – Hilfe ein/aus"),
+		TEXT("J – Herausforderungen     P – Fotomodus"),
 	};
 	const float W = 560.f * U, LineH = 30.f * U;
 	const float H = (UE_ARRAY_COUNT(Lines) + 1) * LineH + 20.f * U;
@@ -317,6 +420,8 @@ namespace
 		auto Pct = [](float v) { return FString::Printf(TEXT("%.0f %%"), v * 100.f); };
 		static const TCHAR* QualityNames[] = { TEXT("Niedrig"), TEXT("Mittel"), TEXT("Hoch"), TEXT("Episch") };
 		static const float DayLengths[] = { 0.f, 24.f, 48.f, 96.f, 192.f };
+		static const TCHAR* AssistNames[] = { TEXT("aus"), TEXT("dezent"), TEXT("voll") };
+		static const float HungerSteps[] = { 0.f, 6.f, 12.f, 24.f };
 		return {
 			{ TEXT("Steuerung"), TEXT("Empfindlichkeit"), [&S, Pct] { return Pct(S.SteerSensitivity); }, [&S](int32 d) { Step(S.SteerSensitivity, d, 0.1f, 0.5f, 2.f); } },
 			{ nullptr, TEXT("Höhenruder umkehren"), [&S, OnOff] { return OnOff(S.bInvertPitch); }, [&S](int32) { S.bInvertPitch = !S.bInvertPitch; } },
@@ -331,6 +436,15 @@ namespace
 			{ nullptr, TEXT("Pflanzen"), [&S, OnOff] { return OnOff(S.bVegetation); }, [&S](int32) { S.bVegetation = !S.bVegetation; } },
 			{ TEXT("Ton"), TEXT("Lautstärke"), [&S, Pct] { return Pct(S.Volume); }, [&S](int32 d) { Step(S.Volume, d, 0.1f, 0.f, 1.f); } },
 			{ nullptr, TEXT("Vario-Piepen"), [&S, OnOff] { return OnOff(S.bVario); }, [&S](int32) { S.bVario = !S.bVario; } },
+			{ TEXT("Jagd"), TEXT("Jagdhilfe"), [&S] { return FString(AssistNames[S.HuntAssist]); }, [&S](int32 d) { S.HuntAssist = FMath::Clamp(S.HuntAssist + d, 0, 2); } },
+			{ nullptr, TEXT("Wendigkeit der Beute"), [&S, Pct] { return Pct(S.PreyAgility); }, [&S](int32 d) { Step(S.PreyAgility, d, 0.1f, 0.5f, 1.5f); } },
+			{ nullptr, TEXT("Hunger"), [&S] { return S.HungerMinutes <= 0.f ? FString(TEXT("aus")) : FString::Printf(TEXT("satt für %.0f min"), S.HungerMinutes); },
+				[&S](int32 d)
+				{
+					int32 i = 0;
+					while (i < 3 && HungerSteps[i] < S.HungerMinutes - 0.5f) ++i;
+					S.HungerMinutes = HungerSteps[FMath::Clamp(i + d, 0, 3)];
+				} },
 			{ TEXT("Welt"), TEXT("Tageslänge"), [&S] { return S.DayLengthMinutes <= 0.f ? FString(TEXT("Zeit steht")) : FString::Printf(TEXT("%.0f min"), S.DayLengthMinutes); },
 				[&S](int32 d)
 				{

@@ -5,6 +5,8 @@
 #include "FarwingWater.h"
 #include "FarwingSoarers.h"
 #include "FarwingPrey.h"
+#include "FarwingNest.h"
+#include "FarwingChallenges.h"
 #include "FarwingVegetation.h"
 #include "FarwingSettings.h"
 
@@ -36,6 +38,14 @@ void AFarwingGameMode::BeginPlay()
 	if (TActorIterator<AFarwingSoarers> B(GetWorld()); !B)
 	{
 		GetWorld()->SpawnActor<AFarwingSoarers>();
+	}
+	if (TActorIterator<AFarwingNest> N(GetWorld()); !N)
+	{
+		GetWorld()->SpawnActor<AFarwingNest>();
+	}
+	if (TActorIterator<AFarwingChallenges> C(GetWorld()); !C)
+	{
+		GetWorld()->SpawnActor<AFarwingChallenges>();
 	}
 	if (TActorIterator<AFarwingPrey> Pr(GetWorld()); !Pr)
 	{

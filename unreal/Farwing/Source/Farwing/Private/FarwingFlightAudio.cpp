@@ -6,7 +6,7 @@ UFarwingFlightAudio::UFarwingFlightAudio(const FObjectInitializer& ObjectInitial
 	NumChannels = 2;
 	bAllowSpatialization = false;   // Sound sitzt „im Kopf“ des Spielers, nicht an einer Stelle der Welt
 	bAutoActivate = true;
-	NRushR.Seed = 7; NRumble.Seed = 13; NAmb.Seed = 29; NFlap.Seed = 101;
+	NRushR.Seed = 7; NRumble.Seed = 13; NAmb.Seed = 29; NFlap.Seed = 101; NImpact.Seed = 211; NRaven.Seed = 307;
 }
 
 bool UFarwingFlightAudio::Init(int32& SampleRate)
@@ -32,6 +32,23 @@ void UFarwingFlightAudio::Flap(float Strength)
 void UFarwingFlightAudio::Cry()
 {
 	++CryCount;
+}
+
+void UFarwingFlightAudio::Impact()
+{
+	++ImpactCount;
+}
+
+void UFarwingFlightAudio::Raven(float Gain)
+{
+	RavenGainT = FMath::Clamp(Gain, 0.f, 1.f);
+	++RavenCount;
+}
+
+void UFarwingFlightAudio::Chicks(float Gain)
+{
+	ChickGainT = FMath::Clamp(Gain, 0.f, 1.f);
+	++ChickCount;
 }
 
 // rosa Rauschen (Paul Kellet), eigener schneller Zufallsgenerator je Stimme
@@ -117,6 +134,13 @@ int32 UFarwingFlightAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 	FFlap.Set(FlapHz, 0.9f, Rate);
 	if (const int32 C = CryCount.load(); C != SeenCries) { SeenCries = C; CryTime = 0.f; }
 	FCry.Set(2700.f, 6.f, Rate);
+	if (const int32 C = ImpactCount.load(); C != SeenImpacts) { SeenImpacts = C; ImpactTime = 0.f; }
+	if (const int32 C = RavenCount.load(); C != SeenRavens) { SeenRavens = C; RavenTime = 0.f; RavenGain = RavenGainT.load(); }
+	if (const int32 C = ChickCount.load(); C != SeenChicks) { SeenChicks = C; ChickTime = 0.f; ChickGain = ChickGainT.load(); }
+	FImpact.Set(140.f, 0.8f, Rate);
+	FRustle.Set(1800.f, 1.2f, Rate);
+	FRaven.Set(1150.f, 2.2f, Rate);
+	FChick.Set(3400.f, 5.f, Rate);
 
 	const float Master = FMath::Clamp(SVol, 0.f, 1.f) * 1.4f;
 	for (int32 i = 0; i < Frames; ++i)
@@ -163,6 +187,49 @@ int32 UFarwingFlightAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 				L += Bp * Env * 0.35f; R += Bp * Env * 0.35f;
 			}
 			CryTime += Dt;
+		}
+
+		// Fang: tiefer Schlag, danach Federrascheln
+		if (ImpactTime < 0.7f)
+		{
+			const float N = NImpact.Next();
+			FImpact.Run(N, Lo, Bp);
+			const float Thump = Lo * FMath::Exp(-ImpactTime * 16.f) * 2.2f;
+			FRustle.Run(N, Lo, Bp);
+			const float Rustle = Bp * FMath::Exp(-ImpactTime * 5.f) * (0.6f + 0.4f * FMath::Sin(ImpactTime * 160.f)) * 0.35f;
+			L += Thump + Rustle; R += Thump + Rustle * 0.8f;
+			ImpactTime += Dt;
+		}
+
+		// Rabe: zwei raue „Kraa“ (Sägezahn mit Rauschen durch Bandpass, leicht fallend)
+		if (RavenTime < 0.62f)
+		{
+			const int32 Note = RavenTime < 0.3f ? 0 : 1;
+			const float T = RavenTime - Note * 0.32f;
+			if (T >= 0.f && T < 0.24f)
+			{
+				const float Hz = (Note == 0 ? 420.f : 380.f) * (1.f - 0.15f * T / 0.24f);
+				RavenPhase = FMath::Fmod(RavenPhase + Hz * Dt, 1.f);
+				FRaven.Run(RavenPhase * 2.f - 1.f + NRaven.Next() * 0.6f, Lo, Bp);
+				const float Env = (T < 0.02f ? T / 0.02f : 1.f) * FMath::Clamp((0.24f - T) / 0.06f, 0.f, 1.f);
+				L += Bp * Env * 0.3f * RavenGain; R += Bp * Env * 0.26f * RavenGain;
+			}
+			RavenTime += Dt;
+		}
+
+		// Junge: schnelle, hohe Bettelrufe
+		if (ChickTime < 0.9f)
+		{
+			const float T = FMath::Fmod(ChickTime, 0.15f);
+			if (T < 0.07f)
+			{
+				const float Hz = 3300.f + 500.f * T / 0.07f;
+				ChickPhase = FMath::Fmod(ChickPhase + Hz * Dt, 1.f);
+				FChick.Run(FMath::Sin(ChickPhase * UE_TWO_PI), Lo, Bp);
+				const float Env = FMath::Sin(UE_PI * T / 0.07f);
+				L += Bp * Env * 0.12f * ChickGain; R += Bp * Env * 0.12f * ChickGain;
+			}
+			ChickTime += Dt;
 		}
 
 		// weich begrenzen statt übersteuern

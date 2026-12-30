@@ -11,6 +11,9 @@
 #include "Animation/MorphTarget.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Misc/App.h"
+#include "Kismet/GameplayStatics.h"
+#include "UnrealClient.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -477,6 +480,14 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 		if (PC->WasInputKeyJustPressed(EKeys::R)) { FaceSun(); ResetFlight(); }
 		if (PC->WasInputKeyJustPressed(EKeys::H)) { bShowHelp = !bShowHelp; HelpTimer = -1.f; }
 		if (PC->WasInputKeyJustPressed(EKeys::F) && Audio) Audio->Cry();
+		if (PC->WasInputKeyJustPressed(EKeys::P))
+		{
+			bPhoto = !bPhoto;
+			PhotoHintT = bPhoto ? 4.f : 0.f;
+			PhotoYaw = 160.f; PhotoPitch = -10.f; PhotoArm = 260.f;
+			UGameplayStatics::SetGlobalTimeDilation(this, bPhoto ? 0.0001f : 1.f);
+		}
+		if (bPhoto) return In;   // im Fotomodus steuern die Tasten die Kamera
 		if (PC->WasInputKeyJustPressed(EKeys::Tab))
 		{
 			ControlMode = ControlMode == EFarwingControlMode::Tracker ? EFarwingControlMode::Keyboard : EFarwingControlMode::Tracker;
@@ -497,7 +508,11 @@ FFarwingFlightInput AFarwingBirdPawn::GatherInput(float Dt)
 	{
 		const FFarwingTrackerInput& T = Tracker->GetInput();
 		In.Pitch = T.Pitch; In.Roll = T.Turn; In.Look = T.Look; In.Flap = T.Flap; In.Tuck = T.Tuck;
+		// Startgeste ohne Mund: am Boden den Kopf 1 s in den Nacken legen
+		GestureT = bGrounded && TakeoffHops < 0 && T.Pitch < -0.55f ? GestureT + Dt : 0.f;
+		if (GestureT > 1.f) In.Flap = 1.f;
 	}
+	else GestureT = 0.f;
 
 	// Gamepad und Tastatur kommen immer dazu; Empfindlichkeit und Umkehr aus den Einstellungen
 	const float PitchSign = Set.bInvertPitch ? -1.f : 1.f;
@@ -651,7 +666,7 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 	Yaw += G * FMath::Tan(Roll) / FMath::Max(Speed, 7.f) * Dt;
 
 	const float Drag = P.DragSpread * (1.f - Tuck) + P.DragTucked * Tuck + 0.0008f * FMath::Abs(Roll) + 0.006f * Flare;
-	const float Thrust = FMath::Max(0.f, FlapAmt - 0.6f * Flare) * P.FlapThrust * FMath::Max(0.f, 1.f - Speed / P.FlapSpeedLimit);
+	const float Thrust = FMath::Max(0.f, FlapAmt - 0.6f * Flare) * P.FlapThrust * Vigor * FMath::Max(0.f, 1.f - Speed / P.FlapSpeedLimit);
 	Speed += (-G * FMath::Sin(Pitch) - Drag * Speed * Speed + Thrust) * Dt;
 	Speed = FMath::Clamp(Speed, 0.f, P.MaxSpeed);
 
@@ -667,7 +682,7 @@ void AFarwingBirdPawn::StepFlight(float Dt, const FFarwingFlightInput& In)
 	const FVector Forward = FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(Yaw), 0.f).Vector();
 	FVector Vel = Forward * Speed;
 	Vel.X += Wind.X; Vel.Y += Wind.Y;          // der Vogel treibt mit der Luftmasse
-	Vel.Z += Updraft + FlapAmt * P.FlapLift - SlowSink;
+	Vel.Z += Updraft + FlapAmt * P.FlapLift * Vigor - SlowSink;
 	Vel.Z = FMath::Lerp(Vel.Z, FMath::Max(Vel.Z, -1.2), Flare);     // weich herunterschweben statt aufschlagen
 	PosCm += Vel * (M2CM * Dt);
 
@@ -741,6 +756,7 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 	const FFarwingSettings& Set = FFarwingSettings::Get();
 	CameraBoom->CameraLagSpeed = 6.f / FMath::Max(Set.CameraSmoothing, 0.1f);
 	CameraBoom->CameraRotationLagSpeed = 4.f / FMath::Max(Set.CameraSmoothing, 0.1f);
+	CameraBoom->bDoCollisionTest = true;
 	CameraBoom->bEnableCameraLag = CamOverrideArm <= 0.f;   // feste Kamera ohne Nachziehen, sonst rutscht der Vogel aus dem Bild
 	CameraBoom->bEnableCameraRotationLag = CamOverrideArm <= 0.f;
 	if (CamOverrideArm > 0.f)
@@ -760,8 +776,23 @@ void AFarwingBirdPawn::UpdateVisuals(float Dt, float LookInput)
 		CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 25.f * CB));
 		CameraBoom->SetRelativeRotation(FRotator(-8.f - CB * (VisPitchDeg + 10.f), LookSmoothed * 100.f, 0.f));
 	}
-	Camera->SetRelativeRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Roll) * 0.3f * (1.f - FMath::Abs(LookSmoothed))));
-	const float TargetFov = Set.FieldOfView + FMath::Clamp((Speed - 18.f) * 0.4f, 0.f, 30.f);
+	// Sturzflug-Gefühl: ab ~150 km/h Vignette, Farbsäume, leichtes Schütteln; nach dem Fang ein kurzes Zucken
+	const float Rush = FMath::Clamp((Speed - 40.f) / 45.f, 0.f, 1.f);
+	const float T = GetWorld()->GetRealTimeSeconds();
+	const float Kick = KickT / 0.45f;
+	const FRotator Jitter(
+		(FMath::PerlinNoise1D(T * 23.f) * 0.5f * Rush * Rush + FMath::Sin(T * 60.f) * 2.5f * Kick * Kick),
+		FMath::PerlinNoise1D(T * 19.f + 5.f) * 0.4f * Rush * Rush,
+		FMath::Sin(T * 47.f) * 1.5f * Kick * Kick);
+	Camera->SetRelativeRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Roll) * 0.3f * (1.f - FMath::Abs(LookSmoothed))) + Jitter);
+	FPostProcessSettings& PP = Camera->PostProcessSettings;
+	PP.bOverride_VignetteIntensity = true;
+	PP.VignetteIntensity = 0.4f + 0.55f * Rush + 0.3f * Kick;
+	PP.bOverride_SceneFringeIntensity = true;
+	PP.SceneFringeIntensity = 3.f * Rush;
+	PP.bOverride_MotionBlurAmount = true;
+	PP.MotionBlurAmount = 0.35f + 0.5f * Rush;
+	const float TargetFov = Set.FieldOfView + FMath::Clamp((Speed - 18.f) * 0.4f, 0.f, 30.f) + Rush * 8.f;
 	Camera->SetFieldOfView(Approach(Camera->FieldOfView, TargetFov, 2.f, Dt));
 }
 
@@ -880,7 +911,21 @@ void AFarwingBirdPawn::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	if (HelpTimer > 0.f && (HelpTimer -= DeltaSeconds) <= 0.f) bShowHelp = false;
+	const float RealDt = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
+	// Zeitlupe nach dem Fang läuft in Echtzeit ab
+	if (SlowMoUntil > 0.0 && GetWorld()->GetRealTimeSeconds() > SlowMoUntil && !bPhoto)
+	{
+		SlowMoUntil = 0.0;
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+	}
+	KickT = FMath::Max(0.f, KickT - RealDt);
 	const FFarwingFlightInput In = GatherInput(Dt);
+	if (bPhoto)
+	{
+		UpdatePhotoMode(RealDt);
+		UpdateAudio();
+		return;
+	}
 	StepFlight(Dt, In);
 	UpdateVisuals(Dt, In.Look);
 	UpdateTrails(DeltaSeconds);
@@ -891,6 +936,55 @@ void AFarwingBirdPawn::Tick(float DeltaSeconds)
 void AFarwingBirdPawn::PlayCry()
 {
 	if (Audio) Audio->Cry();
+}
+
+void AFarwingBirdPawn::PlayRaven(float Gain)
+{
+	if (Audio) Audio->Raven(Gain);
+}
+
+void AFarwingBirdPawn::PlayChicks(float Gain)
+{
+	if (Audio) Audio->Chicks(Gain);
+}
+
+void AFarwingBirdPawn::OnCatch()
+{
+	KickT = 0.45f;
+	if (Audio) { Audio->Impact(); Audio->Cry(); }
+	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f);
+	SlowMoUntil = GetWorld()->GetRealTimeSeconds() + 0.4;
+}
+
+void AFarwingBirdPawn::UpdatePhotoMode(float RealDt)
+{
+	// freie Kamera um den Falken: Maus oder Pfeiltasten drehen, W/S Abstand, Q/E höher/tiefer
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC) return;
+	PhotoHintT -= RealDt;
+	float Mx = 0.f, My = 0.f;
+	PC->GetInputMouseDelta(Mx, My);
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K) ? 1.f : 0.f; };
+	PhotoYaw += Mx * 0.6f + (Down(EKeys::Right) + Down(EKeys::D) - Down(EKeys::Left) - Down(EKeys::A)) * 90.f * RealDt;
+	PhotoPitch = FMath::Clamp(PhotoPitch + My * 0.6f + (Down(EKeys::Up) - Down(EKeys::Down)) * 60.f * RealDt
+		+ (Down(EKeys::E) - Down(EKeys::Q)) * -40.f * RealDt, -80.f, 60.f);
+	PhotoArm = FMath::Clamp(PhotoArm * FMath::Exp((Down(EKeys::S) - Down(EKeys::W)) * 1.2f * RealDt), 60.f, 3000.f);
+	CameraBoom->bEnableCameraLag = false;
+	CameraBoom->bEnableCameraRotationLag = false;
+	CameraBoom->bDoCollisionTest = false;
+	CameraBoom->TargetArmLength = PhotoArm;
+	CameraBoom->SocketOffset = FVector::ZeroVector;
+	CameraBoom->SetRelativeLocation(FVector::ZeroVector);
+	CameraBoom->SetWorldRotation(FRotator(PhotoPitch, GetActorRotation().Yaw + PhotoYaw, 0.f));
+	Camera->SetRelativeRotation(FRotator::ZeroRotator);
+	Camera->PostProcessSettings.bOverride_VignetteIntensity = false;
+	Camera->PostProcessSettings.bOverride_SceneFringeIntensity = false;
+	if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar))
+	{
+		PhotoHintT = FMath::Min(PhotoHintT, 0.f);
+		FScreenshotRequest::RequestScreenshot(FString(), false, true);
+		UE_LOG(LogFarwing, Log, TEXT("Fotomodus: Bild gespeichert (Saved/Screenshots)"));
+	}
 }
 
 void AFarwingBirdPawn::UpdateAudio()

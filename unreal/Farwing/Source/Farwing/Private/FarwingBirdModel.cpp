@@ -36,6 +36,22 @@ namespace FarwingBirdModel
 		return P;
 	}
 
+	FPalette FPalette::Raven()
+	{
+		FPalette P;
+		P.Back = FLinearColor(0.012f, 0.012f, 0.016f);     // schwarz mit leichtem Blauschimmer
+		P.BackDark = FLinearColor(0.006f, 0.006f, 0.008f);
+		P.Belly = FLinearColor(0.018f, 0.018f, 0.022f);
+		P.Bars = FLinearColor(0.01f, 0.01f, 0.012f);
+		P.Hood = FLinearColor(0.008f, 0.008f, 0.01f);
+		P.Cheek = FLinearColor(0.015f, 0.015f, 0.018f);
+		P.Beak = FLinearColor(0.01f, 0.01f, 0.012f);
+		P.BeakTip = FLinearColor(0.01f, 0.01f, 0.012f);
+		P.Barring = 0.f;
+		P.bMalarStripe = false;
+		return P;
+	}
+
 	FPalette FPalette::Buzzard()
 	{
 		FPalette P;

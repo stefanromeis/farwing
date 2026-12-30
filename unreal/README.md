@@ -76,6 +76,26 @@ Taubenschwärme (`AFarwingPrey`, legt der Spielmodus an) ziehen 350–900 m um d
 - Wer bis auf ~3,5 m an eine Taube (im schnellen Sturz bis ~5 m) herankommt, hat sie geschlagen. Am meisten bringt der Sturzflug von oben, die Meldung zeigt das Tempo.
 - Die Beute hängt in den Fängen, bis der Falke landet. Am Boden frisst er sie in 4 s, das stillt Hunger. Die Hungeranzeige oben links füllt sich in 12 Minuten.
 
+**Springmäuse** hüpfen am Boden umher und flüchten zu ihrem Erdloch (dunkler Fleck), sobald der Falke tief und nah ist. Fangen nur im Tiefflug unter ~3,5 m.
+
+**Fang-Moment:** Federn stieben, die Kamera zuckt, kurz Zeitlupe, dumpfer Schlag und Ruf.
+
+**Raben:** Wer länger als ~7 s mit Beute fliegt, bekommt drei Raben auf den Hals. Sind sie zu lange dicht dran, lässt der Falke die Beute fallen. Mit Flügelschlag ist er schneller als sie.
+
+**Hunger** hat Folgen: Ein hungriger Falke schlägt schwächer (bis −30 % Vortrieb), ein satter etwas kräftiger.
+
+## Horst
+
+Auf der höchsten Stelle 150–450 m um den Start steht eine Felssäule mit Nest und drei Jungen (`AFarwingNest`), am Kompass als ◆ markiert. Mit Beute oben landen füttert sie. Nach acht Fütterungen werden sie flügge und fliegen davon, nach anderthalb Minuten folgt ein neues Gelege. Die Jungen betteln laut, wenn der Falke näher als ~100 m ist.
+
+## Herausforderungen, Ringflug, Fotomodus
+
+- **J** zeigt zehn Herausforderungen (Sturzflug über 200/300 km/h, drei Tauben an einem Tag, Junge großziehen, Raben abschütteln …). Fortschritt und Ringflug-Bestzeit stehen in `Saved/FarwingProgress.ini`.
+- **Ringflug:** acht orange Ringe in einer Linie vor dem Start. Der erste Ring startet die Zeit, der nächste pulsiert und steht am Kompass.
+- **P** schaltet den Fotomodus: Zeit steht, freie Kamera (Maus/Pfeile drehen, W S Abstand, Q E Höhe), Enter speichert ein Bild nach `Saved/Screenshots`.
+- **Kopfsteuerung:** Gestartet wird mit offenem Mund oder, wenn das aus ist, indem man den Kopf 1 s in den Nacken legt.
+- Menü **M → Jagd:** Jagdhilfe (aus/dezent/voll), Wendigkeit der Beute, Hunger.
+
 ## Im Spiel
 
 Play drücken (Unreal öffnet beim Start die Map `Dunes`; die Wüste mit Bergen liegt unter Maps → Desert). Der Falke startet 150 m über dem Startpunkt.

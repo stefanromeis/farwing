@@ -29,6 +29,11 @@ struct FARWING_API FFarwingSettings
 	float Volume = 0.8f;            // 0 … 1
 	bool bVario = true;             // Piepen im Aufwind
 
+	// Jagd
+	int32 HuntAssist = 2;           // 0 aus, 1 dezent (nur Kompass), 2 voll (Zielmarken)
+	float PreyAgility = 1.f;        // 0,5 (träge) … 1,5 (sehr wendig)
+	float HungerMinutes = 12.f;     // 0 = kein Hunger
+
 	// Welt
 	float DayLengthMinutes = 96.f;  // 0 = Zeit steht
 	bool bAutoWeather = true;

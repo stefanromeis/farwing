@@ -7,6 +7,8 @@
 class AFarwingBirdPawn;
 class AFarwingEnvironment;
 class AFarwingPrey;
+class AFarwingNest;
+class AFarwingChallenges;
 class UFont;
 
 /**
@@ -34,6 +36,8 @@ private:
 	void DrawTopInfo(const AFarwingBirdPawn* Bird);
 	void DrawStatus(const AFarwingBirdPawn* Bird);
 	void DrawHunt(const AFarwingBirdPawn* Bird);
+	void DrawChallenges();
+	void CompassMark(const AFarwingBirdPawn* Bird, const FVector& At, const FString& Label, const FLinearColor& C, bool bAbove);
 	void DrawHelp();
 	void DrawMenu();
 	void HandleMenuInput();
@@ -44,6 +48,9 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<AFarwingEnvironment> Env;
 	UPROPERTY(Transient) TObjectPtr<AFarwingPrey> Prey;
+	UPROPERTY(Transient) TObjectPtr<AFarwingNest> Nest;
+	UPROPERTY(Transient) TObjectPtr<AFarwingChallenges> Challenges;
+	bool bShowChallenges = false;
 	float U = 1.f;   // Maßstab relativ zu 1080p
 	float VarioSmooth = 0.f;
 	bool bMenuOpen = false;

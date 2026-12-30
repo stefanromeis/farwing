@@ -141,6 +141,18 @@ public:
 	void PlayCry();
 	/** Fressen am Boden (vom Beute-Akteur gesetzt): Falke beugt sich vor, rupft, schirmt die Beute mit den Flügeln ab */
 	void SetEating(bool bOn) { bEating = bOn; }
+	/** Fang-Moment: Kamera zuckt, kurz Zeitlupe, Aufprall-Ton, Ruf */
+	void OnCatch();
+	/** Kraft aus dem Hunger: 1 normal, < 1 hungrig (schwächere Schläge), > 1 satt */
+	void SetVigor(float V) { Vigor = V; }
+	void PlayRaven(float Gain);
+	/** Fluggeschwindigkeit als Vektor (cm/s) – der Vogel hat keine Bewegungskomponente */
+	FVector GetFlightVelocityCm() const { return GetActorForwardVector() * Speed * 100.f; }
+	void PlayChicks(float Gain);
+	/** Fotomodus (P): Zeit steht, freie Kamera, Enter speichert ein Bild */
+	bool IsPhotoMode() const { return bPhoto; }
+	float GetPhotoHintAlpha() const { return FMath::Clamp(PhotoHintT, 0.f, 1.f); }
+	float GetTakeoffGesture() const { return GestureT; }
 	UFUNCTION(BlueprintPure, Category = "Farwing") float GetHeadingDeg() const;
 	UFUNCTION(BlueprintPure, Category = "Farwing") double GetSimTime() const { return SimTime; }
 	/** Aktueller Wind samt Böen (m/s) */
@@ -213,6 +225,13 @@ private:
 	float LookT = 0.f, LookYawT = 0.f, LookPitchT = 0.f, LookYaw = 0.f, LookPitch = 0.f;   // Kopf ruckartig umschauen
 	float RouseT = 12.f, RouseAge = 99.f;     // Gefieder schütteln
 	float EatHead = 0.f;
+	float Vigor = 1.f;
+	float KickT = 0.f;                          // Kamerazucken nach dem Fang
+	double SlowMoUntil = 0.0;                   // Echtzeit, bis zu der die Zeitlupe läuft
+	bool bPhoto = false;
+	float PhotoYaw = 160.f, PhotoPitch = -10.f, PhotoArm = 260.f, PhotoHintT = 0.f;
+	float GestureT = 0.f;                       // Kopf-Startgeste: wie lange schon gehalten
+	void UpdatePhotoMode(float RealDt);
 	int32 TakeoffHops = -1;                     // -1 = kein Start; sonst Zahl der begonnenen Hüpfer
 	float HopZ = 0.f, HopVz = 0.f, Crouch = 0.f, CrouchT = 0.f, HopSpeed = 0.f;
 
